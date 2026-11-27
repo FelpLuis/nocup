@@ -1708,6 +1708,11 @@ async function setTv(on){
   if (on === ui.tv) return;
   ui.tv = on;
   $('#btnTv').setAttribute('aria-pressed', String(on));
+  try {
+    const u = new URL(location.href);
+    if (on) u.searchParams.set('tv', '1'); else u.searchParams.delete('tv');
+    if (u.href !== location.href) history.replaceState(null, '', u.href);
+  } catch(e){}
   clearInterval(tvTimer); tvTimer = null;
   document.body.classList.toggle('tv-on', on);
   $('#tv').hidden = !on;
@@ -1715,6 +1720,12 @@ async function setTv(on){
     renderTv(); tickClock();
     tvTimer = setInterval(tickClock, 10000);
     try { if (document.documentElement.requestFullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch(e){}
+    /* aberto por ?tv=1 o navegador recusa a tela cheia sem um clique: tenta de novo no primeiro toque/tecla */
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen){
+      const retry = () => { if (ui.tv && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); };
+      document.addEventListener('pointerdown', retry, { once:true });
+      document.addEventListener('keydown', retry, { once:true });
+    }
     try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch(e){ wakeLock = null; }
     $('#tvExit').focus({ preventScroll:true });
   } else {
@@ -1838,6 +1849,8 @@ const h0 = location.hash.slice(1);
 if (byId[h0]) ui.active = h0;
 start();
 startSoundLoop();
+/* ?tv=1 abre direto no modo TV (para deixar fixo numa TV) */
+try { const tv0 = new URLSearchParams(location.search).get('tv'); if (tv0 !== null && !/^(0|false|nao|não)$/i.test(tv0)) setTv(true); } catch(e){}
 try { checkSession(); } catch(e){}
 })();
 </script>
