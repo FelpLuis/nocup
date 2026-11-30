@@ -6,6 +6,7 @@ Site editável com a documentação das interfaces de roteadores, switches e DWD
 separados por site e rack, com o status atual de cada interface lido do Zabbix.
 
   GET  /                  -> site (static/index.html)
+  GET  /tv                -> modo TV: só a cena 3D dos sites, sem o cofre (mesmo index.html)
   GET  /api/dados         -> documentação (data/equipamentos.json) + rev + usuário
   PUT  /api/dados         -> salva a documentação (precisa de login; controle de versão por "rev")
   GET  /api/zabbix        -> cache do Zabbix (status, velocidade, Rx/Tx, sysName, sysLocation...)
@@ -727,7 +728,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.aviso_sem_portal()
             if path.startswith("/api/"):
                 return self.send_json(401, {"error": "login", "portal": PORTAL_URL})
-            volta = f"https://{self.headers.get('Host', 'documentacao.noc.updown.com.br')}/"
+            volta = f"https://{self.headers.get('Host', 'documentacao.noc.updown.com.br')}{'/tv' if path in ('/tv', '/tv/') else '/'}"
             return self.redirect(f"{PORTAL_URL}/login?sistema={PORTAL_SISTEMA}&volta={quote(volta, safe=':/')}")
         if PORTAL and path in ("/login", "/login.html"):
             return self.redirect("/")
@@ -777,6 +778,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, json.loads(f.read_text(encoding="utf-8")))
         if path.startswith("/api/"):
             return self.send_json(404, {"error": "não encontrado"})
+        if path in ("/tv", "/tv/"):
+            # Modo TV: a mesma página, só com a cena 3D dos sites (sem o cofre)
+            self.path = "/index.html" + ("?" + url.query if url.query else "")
         return super().do_GET()
 
     # ---- PUT /api/dados ----

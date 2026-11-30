@@ -12,6 +12,16 @@ Endereço: **https://documentacao.noc.updown.com.br**
 - **Importar do Zabbix**: quando o Zabbix tem interfaces que ainda não estão na documentação, aparece o botão "Importar N interfaces do Zabbix".
 - **Exportar XLSX/CSV** (uma aba por equipamento + inventário) e **Importar XLSX** no mesmo formato da planilha DOC_SW.
 
+## Modo TV (telas do NOC)
+
+**https://documentacao.noc.updown.com.br/tv** — só a animação 3D dos racks por site, em tela cheia, **sem o cofre** (nem o cofre 3D, nem o botão, nem o carregamento do cofre). Também abre pelo botão **Modo TV** no topo do site.
+
+- Passeia sozinho pelos sites (7 s em cada) e volta à visão geral; mostra o site atual e o relógio.
+- **Fixar num site:** `/tv#casqueiro` (parte do nome do site) ou `/tv#olt-c300-casqueiro` (nome do equipamento → o site dele).
+- Status do Zabbix atualiza a cada 1 min e a documentação a cada 2 min, sem recarregar; a página recarrega sozinha às 04h.
+- **F** ou duplo clique: tela cheia. O cursor some depois de 4 s parado. Se alguém mexer na cena, o passeio volta sozinho em 30 s.
+- Precisa de login como o resto do site (com o portal, o usuário da TV precisa ter o sistema Documentação liberado).
+
 ## Cofre de acessos (pessoal)
 
 Cada usuário tem o **seu próprio cofre** ("Meu cofre", no topo ou no cofre do começo da cena 3D), com a **sua** senha mestra. O que o luis.felipe guarda, o gabriel e os outros usuários **não veem**, nem o administrador do portal.
