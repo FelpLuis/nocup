@@ -38,6 +38,13 @@ mkdir -p "$BK"
 [ -f /etc/systemd/system/painel-pon.service ] && cp -a /etc/systemd/system/painel-pon.service "$BK/" || true
 info "Backup em $BK"
 
+# Já estava ligado ao login do Portal NOC (vincular-portal.sh)? Então continua ligado:
+# o passo 4 reescreve o nginx e, sem isto, o painel voltava ao login antigo.
+PORTAL_SNIPPET=/etc/nginx/snippets/portal-sso.conf
+JA_PORTAL=0
+if [ -f "$SITE" ] && grep -q "_portal_auth" "$SITE"; then JA_PORTAL=1; fi
+if [ -f "$DEST/config.env" ] && grep -q "^PORTAL=1" "$DEST/config.env" && [ -f "$PORTAL_SNIPPET" ]; then JA_PORTAL=1; fi
+
 desfazer() {
   printf '\033[31m✘ %s — desfazendo\033[0m\n' "$1" >&2
   systemctl stop painel-pon 2>/dev/null || true
@@ -165,6 +172,16 @@ server {
     }
 }
 EOF
+  if [ "$JA_PORTAL" = 1 ]; then
+    if [ -f "$PORTAL_SNIPPET" ] && [ -f "$AQUI/vincular-portal.py" ]; then
+      python3 "$AQUI/vincular-portal.py" "$SITE" pon --tipo proxy > "$SITE.portal" 2>/tmp/painel-pon-portal.log \
+        || { cat /tmp/painel-pon-portal.log; rm -f "$SITE.portal"; desfazer "Não consegui religar o login do portal no nginx"; }
+      cat "$SITE.portal" > "$SITE"; rm -f "$SITE.portal"
+      ok "Login pelo Portal NOC mantido (sistema \"pon\")"
+    else
+      info "Atenção: o painel estava no login do portal, mas falta $PORTAL_SNIPPET ou vincular-portal.py. Rode: sudo bash vincular-portal.sh"
+    fi
+  fi
   ln -sf "$SITE" /etc/nginx/sites-enabled/painel-pon
   nginx -t >/tmp/painel-pon-nginx.log 2>&1 || { cat /tmp/painel-pon-nginx.log; desfazer "O nginx recusou a configuração"; }
   systemctl reload nginx
@@ -175,8 +192,10 @@ else
   ENDERECO="http://$(hostname -I | awk '{print $1}'):$PORTA_APP"
 fi
 
-# Login: mesmos usuários do Painel das OLTs
-if [ -f /etc/painel-olt/users.json ]; then
+# Login: Portal NOC (se vinculado) ou os mesmos usuários do Painel das OLTs
+if [ "$JA_PORTAL" = 1 ] && grep -q "_portal_auth" "$SITE" 2>/dev/null; then
+  ok "Login pelo Portal NOC (https://portal.updown.com.br, sistema \"pon\")"
+elif [ -f /etc/painel-olt/users.json ]; then
   if sudo -u www-data test -r /etc/painel-olt/users.json; then
     ok "Login com os usuários do Painel das OLTs (python3 /opt/painel-olt/painel-auth.py adduser NOME)"
   else
