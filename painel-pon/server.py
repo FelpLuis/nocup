@@ -305,6 +305,28 @@ def cto_ignored(*texts):
     return False
 
 
+def tipo_queda(*texts):
+    """Classifica a causa da queda: "energia" (queda de energia / dying gasp) ou "fibra"
+    (rompimento de fibra / LOS). Com as duas no mesmo texto, vence a que tem mais ONUs
+    (empate = fibra, a mais grave). None se nenhuma aparece."""
+    tot = {"energia": 0, "fibra": 0}
+    seen = []
+    for t in texts:
+        for seg in map(_norm_txt, re.split(r"[·\n;|]+", str(t or ""))):
+            if re.search(r"ENERGIA|DYING|GASP|POWER", seg):
+                k = "energia"
+            elif re.search(r"FIBRA|ROMPIMENTO|\bLOS\b|\bLOSI\b|\bLOFI\b", seg):
+                k = "fibra"
+            else:
+                continue
+            seen.append(k)
+            n = [int(x) for x in re.findall(r"(\d+)\s*ONU", seg)]
+            tot[k] += sum(n) if n else 1
+    if not seen:
+        return None
+    return "energia" if tot["energia"] > tot["fibra"] else "fibra"
+
+
 def cto_has_onu_down(clientes, causa):
     """False se a CTO não tem cliente ou se a OLT não tem nenhuma ONU dela fora do ar."""
     if (clientes or 0) <= 0:
@@ -592,6 +614,8 @@ class Engine:
         global_items = {}
         cto_map = {}
         pon_inteira = set()   # (olt, pon) que o script do IXC marcou como "PON inteira fora"
+        pon_causa = {}        # (olt, pon) -> causa da lista do IXC ("Queda de energia", "Rompimento de fibra")
+        cto_causa_lista = {}  # cto -> causa da lista do IXC
         problems = []
         criterio = ""
         if ids["cto_host"]:
@@ -628,6 +652,10 @@ class Engine:
                 if entry["pon"]:
                     if entry["inteira"]:
                         pon_inteira.add((entry["olt"], entry["pon"]))
+                    if entry["causa"]:
+                        pon_causa.setdefault((entry["olt"], entry["pon"]), entry["causa"])
+                        for c in entry["ctos"]:
+                            cto_causa_lista.setdefault(c, entry["causa"])
                     for c in entry["ctos"]:
                         if not cto_ignored(c):
                             cto_map.setdefault(c, {"pon": entry["pon"], "olt": entry["olt"]})
@@ -667,6 +695,7 @@ class Engine:
             except Exception as e:
                 log("cto_map.json inválido:", e)
         cto_map = {norm_cto(k, ctos): v for k, v in cto_map.items()}
+        cto_causa_lista = {norm_cto(k, ctos): v for k, v in cto_causa_lista.items()}
 
         prob_by_cto = {}       # cto -> problemas de CTO fora do ar
         parcial_by_cto = {}    # cto -> problemas de queda parcial
@@ -770,6 +799,7 @@ class Engine:
                     "olt_name": olt_name(loc["olt"]) if loc.get("olt") else None,
                     "pon": loc.get("pon"), "clientes": cli, "causa": (c.get("causa") or "").strip(),
                     "endereco": IXC_CTOS.endereco(cto)}
+            base["queda"] = tipo_queda(base["causa"]) or tipo_queda(cto_causa_lista.get(cto))
             if cto in prob_by_cto:
                 aid = f"cto:{cto}"
                 alerts[aid] = {**base, "id": aid, "kind": "cto", "sessoes": ses,
@@ -829,12 +859,18 @@ class Engine:
             if reasons:
                 aid = f"pon:{o}:{p}"
                 affected = [x for x in pcs if x in cto_down]
+                lc = pon_causa.get((o, p)) or next((v for (ko, kp), v in pon_causa.items()
+                                                    if kp == p and not ko), "")
+                if lc:
+                    reasons.insert(0, lc)
+                queda = (tipo_queda(lc) or tipo_queda(*(cto_down[x].get("causa") for x in affected))
+                         or tipo_queda(*(cto_causa_lista.get(x) for x in pcs)))
                 pon_alerts[aid] = {
                     "id": aid, "kind": "pon", "title": f"PON {p}", "olt": o, "olt_name": olt_name(o),
                     "pon": p, "ctos": affected,
                     "clientes": cli_pon or None, "clientes_monitorados": info["onus"],
                     "onus": info["onus"], "onus_online": info["online"],
-                    "causa": " · ".join(reasons), "since": since_for(aid, []),
+                    "causa": " · ".join(reasons), "queda": queda, "since": since_for(aid, []),
                 }
                 # As CTOs da PON down ficam agrupadas no card da PON
                 for x in affected:
