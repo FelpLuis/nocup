@@ -34,4 +34,4 @@ e desfaz sozinho se algo falhar. `sudo bash vincular-portal.sh --desfazer` volta
 | Alertas PON / CTO (:8446) | `pon` |
 | Documentação | `documentacao` (quem edita continua sendo o `EDITORES` do config.env; vazio = todos) |
 
-Rodou de novo algum `instalar-*.sh` (eles reescrevem o nginx)? Rode o `vincular-portal.sh` depois.
+Rodou de novo algum `instalar-*.sh` (eles reescrevem o nginx)? Rode o `vincular-portal.sh` depois. (O `instalar-pon.sh` já mantém o login do portal sozinho quando o painel PON estava vinculado.)
