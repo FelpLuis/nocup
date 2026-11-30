@@ -537,18 +537,42 @@
     document.querySelectorAll('.timer[data-since]').forEach(el => el.textContent = dur(nowS() - +el.dataset.since));
   }
 
+  // Busca o estado. Pensado para TV/kiosk ligado por dias:
+  //  - uma busca por vez, com tempo-limite (requisição presa não trava a tela);
+  //  - sessão do portal vencida: o nginx responde 302 para o portal, que o fetch não segue
+  //    (antes virava "Sem conexão" para sempre). Agora recarrega a página e cai no login;
+  //  - sem resposta: continua tentando a cada 5 s, sem recarregar (recarregar com o servidor
+  //    fora deixaria a TV parada numa página de erro do navegador).
+  let falhas = 0, recarregando = false;
+  const carregadaEm = Date.now();
+  function recarregar() { if (!recarregando) { recarregando = true; location.reload(); } }
+  async function buscar() {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch('api/state', {cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: ctl.signal});
+      if (r.type === 'opaqueredirect' || r.status === 401) { recarregar(); throw new Error('sessão expirada — entrando de novo'); }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } catch (e) {
+      throw e.name === 'AbortError' ? new Error('servidor não respondeu em 15 s') : e;
+    } finally { clearTimeout(t); }
+  }
   async function poll() {
     try {
-      const st = DEMO ? demoState() : await fetch('api/state', {cache: 'no-store', credentials: 'same-origin'}).then(r => {
-        if (r.status === 401) { location.replace('/login?next=' + encodeURIComponent(location.pathname + location.search)); throw new Error('login'); }
-        if (!r.ok) throw new Error(r.status); return r.json(); });
+      const st = DEMO ? demoState() : await buscar();
+      falhas = 0;
+      // kiosk ligado direto: recarrega a cada 12 h (pega versão nova e libera memória)
+      if (!DEMO && Date.now() - carregadaEm > 12 * 3600e3) recarregar();
       $('#who').textContent = st.login && st.user ? st.user + ' · Sair' : '';
-      if (st.updated && !DEMO) offset = 0;
+      // relógio do servidor: TV/kiosk com hora errada não fica em "SEM DADOS RECENTES" nem erra os tempos
+      if (st.now && !DEMO) offset = st.now - Math.floor(Date.now() / 1000);
       const newOnes = (st.alerts || []).filter(a => !known.has(a.id));
       if (!first && newOnes.length) beep(newOnes.some(a => a.kind === 'pon'));
       known = new Set((st.alerts || []).map(a => a.id));
       state = st; render(); first = false;
     } catch (e) {
+      falhas++;
       state = state ? {...state, ok: false, error: 'Sem conexão com o servidor do painel (' + e.message + ')'} : {ok:false, error:'Sem conexão com o servidor do painel', summary:{}, alerts:[], olts:[]};
       render();
     }
@@ -578,7 +602,24 @@
   }
 
   tick(); setInterval(tick, 1000);
-  poll(); setInterval(poll, DEMO ? 2500 : POLL);
+  // Uma busca por vez: a próxima só começa quando a anterior termina.
+  // Com falha, tenta de novo mais cedo (5 s) para voltar rápido quando a rede voltar.
+  let timer = null, ocupado = false;
+  async function ciclo() {
+    if (ocupado) return;              // já tem uma busca andando: ela agenda a próxima
+    ocupado = true; clearTimeout(timer);
+    try { await poll(); }
+    finally {
+      ocupado = false; clearTimeout(timer);
+      timer = setTimeout(ciclo, DEMO ? 2500 : falhas ? 5000 : POLL);
+    }
+  }
+  // Kiosk que esconde/alterna a tela: o navegador segura os timers em segundo plano.
+  // Ao voltar a aparecer (ou a rede voltar), atualiza na hora.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ciclo(); });
+  addEventListener('online', ciclo);
+  addEventListener('pageshow', e => { if (e.persisted) ciclo(); });
+  ciclo();
 })();
 </script>
 </body>

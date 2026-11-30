@@ -1142,6 +1142,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
+        # A página (HTML) nunca vem do cache: a TV pega a versão nova logo após atualizar
+        if b"Cache-Control" not in b"".join(getattr(self, "_headers_buffer", None) or []):
+            p = urlparse(self.path).path
+            if p == "/" or p.endswith(".html"):
+                self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
     # ---- util ----
@@ -1229,6 +1234,7 @@ class Handler(SimpleHTTPRequestHandler):
                 st = dict(ENGINE.state)
             st["user"] = sess.get("user")
             st["login"] = self.login_on()
+            st["now"] = int(time.time())   # a TV acerta o relógio dela por aqui
             return self.send_json(200, st)
         if path == "/api/debug":
             with ENGINE.lock:
