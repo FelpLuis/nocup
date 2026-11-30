@@ -85,8 +85,10 @@
   .alert.pon{--k:var(--crit);background:linear-gradient(90deg,rgba(255,59,92,.2),rgba(255,59,92,.04) 60%);border-color:rgba(255,59,92,.45);animation:enter .55s cubic-bezier(.2,.9,.3,1.2),glow 2s infinite .6s}
   .alert.cto{--k:var(--crit2);background:linear-gradient(90deg,rgba(255,122,69,.14),rgba(255,122,69,.03) 60%);border-color:rgba(255,122,69,.35)}
   .alert.parcial{--k:var(--warn);background:linear-gradient(90deg,rgba(255,176,32,.09),transparent 60%);border-color:rgba(255,176,32,.25)}
-  /* cor pela causa: queda de energia = amarelo, rompimento de fibra = vermelho */
-  .alert.energia{--k:#ffd400;background:linear-gradient(90deg,rgba(255,212,0,.2),rgba(255,212,0,.04) 60%);border-color:rgba(255,212,0,.5)}
+  /* cor pela causa: queda de energia = cinza escuro, rompimento de fibra = vermelho */
+  .alert.energia{--k:#5b6472;background:linear-gradient(90deg,#3a404b,#262b34 60%);border-color:#5b6472}
+  .alert.energia .badge{color:#fff}
+  .alert.energia .timer,.alert.energia .ico,.alert.energia .end svg{color:#c9ced6}
   .alert.fibra{--k:var(--crit);background:linear-gradient(90deg,rgba(255,59,92,.22),rgba(255,59,92,.04) 60%);border-color:rgba(255,59,92,.55)}
   .alert.pon.energia:not(.leaving){animation:enter .55s cubic-bezier(.2,.9,.3,1.2),glowE 2s infinite .6s}
   .alert.pon.energia .ico{animation:ringE 1.4s infinite}
@@ -236,8 +238,8 @@
   @keyframes blinkTile{50%{background:rgba(255,59,92,.45)}}
   @keyframes glow{50%{box-shadow:0 0 calc(2.4*var(--u)) rgba(255,59,92,.45)}}
   @keyframes ring{0%{box-shadow:0 0 0 0 rgba(255,59,92,.6)}100%{box-shadow:0 0 0 calc(1.6*var(--u)) rgba(255,59,92,0)}}
-  @keyframes glowE{50%{box-shadow:0 0 calc(2.4*var(--u)) rgba(255,212,0,.45)}}
-  @keyframes ringE{0%{box-shadow:0 0 0 0 rgba(255,212,0,.6)}100%{box-shadow:0 0 0 calc(1.6*var(--u)) rgba(255,212,0,0)}}
+  @keyframes glowE{50%{box-shadow:0 0 calc(2.4*var(--u)) rgba(150,158,170,.45)}}
+  @keyframes ringE{0%{box-shadow:0 0 0 0 rgba(150,158,170,.6)}100%{box-shadow:0 0 0 calc(1.6*var(--u)) rgba(150,158,170,0)}}
   @keyframes pulseBg{50%{filter:brightness(1.25)}}
   @keyframes breathe{50%{box-shadow:0 0 calc(4*var(--u)) rgba(31,214,138,.35)}}
 </style>
