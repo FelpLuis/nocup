@@ -212,6 +212,28 @@ td.opt .lo{color:var(--part)}
 .ro{font-size:12px;color:var(--ink2);padding:7px 9px;background:rgba(5,5,26,.35);border:1px dashed var(--line2);border-radius:8px;min-height:32px;word-break:break-all}
 .zbx-line{font-size:11px;color:var(--ink3);display:flex;gap:6px;align-items:center}
 .zbx-line .dot{width:6px;height:6px}
+/* modo TV (/tv): só a cena 3D, tela cheia, sem o cofre */
+body.tv{overflow:hidden;cursor:default}
+body.tv.idle,body.tv.idle canvas{cursor:none!important}
+body.tv .wrap,body.tv #vault,body.tv #bCofre{display:none!important}
+body.tv #stage{position:fixed;inset:0;height:auto;border-radius:0;z-index:1}
+body.tv #stage .hint,body.tv #stage .ctrls{display:none}
+body.tv #stage::after{content:"";position:absolute;left:0;right:0;bottom:0;height:210px;background:linear-gradient(transparent,rgba(5,5,26,.97) 70%);pointer-events:none;z-index:1}
+body.tv .stage-hd{padding:22px 28px;align-items:center}
+body.tv .stage-hd h2{display:none}
+body.tv .chip{font-size:15px;padding:7px 14px}
+body.tv .legend{font-size:14px}
+.tvbrand{display:none}
+body.tv .tvbrand{display:flex;align-items:center;gap:14px;margin-right:12px}
+.tvbrand img{height:44px;width:auto}
+.tvclock{position:absolute;right:28px;bottom:22px;z-index:2;text-align:right;pointer-events:none;display:none}
+body.tv .tvclock{display:block}
+.tvclock .h{font-size:44px;font-weight:700;line-height:1;font-family:'JetBrains Mono',monospace}
+.tvclock .d{font-size:14px;color:var(--ink2);margin-top:6px;letter-spacing:.08em;text-transform:uppercase}
+.tvsite{position:absolute;left:28px;bottom:22px;z-index:2;pointer-events:none;display:none}
+body.tv .tvsite{display:block}
+.tvsite small{display:block;font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--cyan)}
+.tvsite b{font-size:34px;font-weight:700}
 @media (max-width:1100px){.kpis{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:1fr}#stage{height:440px}}
 @media (max-width:600px){.kpis{grid-template-columns:repeat(2,1fr)}.fields{grid-template-columns:1fr}.toolbar input[type=search]{min-width:0}}
 </style>
@@ -228,6 +250,7 @@ td.opt .lo{color:var(--part)}
     <div class="spacer"></div>
     <div class="save-state"><span class="dot" id="dot"></span><span id="saveTxt">Carregando…</span></div>
     <button class="btn" id="bCofre" title="Seu cofre de acessos (pessoal, cifrado)">Meu cofre</button>
+    <a class="btn ghost" href="/tv" target="_blank" rel="noopener" title="Só a cena 3D dos sites, em tela cheia, para as TVs do NOC">Modo TV</a>
     <button class="btn ghost" id="bSync" title="Ler o Zabbix agora">Ler Zabbix</button>
     <button class="edit-only btn" id="bImport" title="Importar uma planilha no mesmo formato (uma aba por equipamento)">Importar XLSX</button>
     <input type="file" id="fImport" accept=".xlsx,.xls" class="hidden">
@@ -243,11 +266,14 @@ td.opt .lo{color:var(--part)}
     <div class="card">
       <div id="stage">
         <div class="stage-hd">
+          <div class="tvbrand"><img src="/logo-updown.png" alt="UPDOWN"><div class="brand-sep"></div></div>
           <h2>Racks por site</h2>
           <div class="sites" id="sites"></div>
           <div class="spacer"></div>
           <div class="legend" id="legend3d"></div>
         </div>
+        <div class="tvsite"><small id="tvSiteSub">Visão geral</small><b id="tvSite">Todos os sites</b></div>
+        <div class="tvclock"><div class="h" id="tvH"></div><div class="d" id="tvD"></div></div>
         <div class="hint">Arraste para girar · botão direito move · role para zoom · clique num equipamento ou porta</div>
         <div class="ctrls">
           <button class="btn ghost" id="bSpin">Auto-giro</button>
@@ -303,6 +329,9 @@ td.opt .lo{color:var(--part)}
 'use strict';
 const SHELL = document.getElementById('shell');
 document.body.appendChild(SHELL.content.cloneNode(true));
+// Modo TV: https://documentacao.noc.updown.com.br/tv  (ou /tv#nome-do-site para começar num site)
+const TV = /^\/tv\/?$/.test(location.pathname);
+if (TV) { document.body.classList.add('tv'); document.title = 'UPDOWN · TV · Racks por site'; document.body.appendChild(document.getElementById('stage')); }
 
 let S = {devices:[]}, REV = 1, CAN_EDIT = false, USER = null, ZC = {hosts:{}};
 const $ = s => document.querySelector(s);
@@ -393,7 +422,7 @@ async function loadZ(force){
     if (force) { $('#bSync').disabled = true; $('#bSync').textContent = 'Lendo…'; await api('POST', '/api/zabbix/sync'); }
     ZC = await api('GET', '/api/zabbix');
     const sig = ZC.synced + '|' + Object.values(ZC.hosts||{}).map(h=>(h.ifs||[]).map(f=>f.st).join('')).join('|');
-    if (sig !== zSig) { zSig = sig; applyZ(); if (booted) { renderKPIs(); renderDetail(); renderTabs(); renderTable(); R3.rebuildAll(); R3.select(cur, undefined, true); } }
+    if (sig !== zSig) { zSig = sig; applyZ(); if (booted) { renderKPIs(); renderDetail(); renderTabs(); renderTable(); R3.rebuildAll(); R3.select(TV?-1:cur, undefined, true); } }
     if (force) toast('Zabbix lido agora');
     $('#bSync').title = ZC.erro ? 'Último erro do Zabbix: ' + ZC.erro : 'Ler o Zabbix agora';
   } catch (e) { if (force) toast('O Zabbix não respondeu: ' + e.message); }
@@ -619,8 +648,9 @@ $('#bSave').onclick=save;
 let siteSel = '';
 function renderSites(){
   const sites=[...new Set(S.devices.map(d=>d.site||'Sem site'))];
-  $('#sites').innerHTML = `<span class="chip ${siteSel===''?'on':''}" data-s="">Todos</span><span class="chip ${siteSel==='__cofre'?'on':''}" data-s="__cofre">Meu cofre</span>` + sites.map(s=>`<span class="chip ${siteSel===s?'on':''}" data-s="${esc(s)}">${esc(s.split(' · ').pop().replace(/^POP /,''))}</span>`).join('');
-  $('#sites').querySelectorAll('.chip').forEach(c=>c.onclick=()=>{ siteSel=c.dataset.s; renderSites(); if(siteSel==='__cofre'){ R3.focusSafe(); return; } R3.focusSite(siteSel); const k=S.devices.findIndex(d=>(d.site||'Sem site')===siteSel); if(siteSel&&k>=0&&k!==cur){ cur=k; renderTabs(); renderDetail(); renderFilters(); renderTable(); R3.select(k,undefined,true); } });
+  $('#sites').innerHTML = `<span class="chip ${siteSel===''?'on':''}" data-s="">Todos</span>` + (TV?'':`<span class="chip ${siteSel==='__cofre'?'on':''}" data-s="__cofre">Meu cofre</span>`) + sites.map(s=>`<span class="chip ${siteSel===s?'on':''}" data-s="${esc(s)}">${esc(s.split(' · ').pop().replace(/^POP /,''))}</span>`).join('');
+  if(TV){ const t=$('#tvSite'), u=$('#tvSiteSub'); if(t){ t.textContent=siteSel?siteSel.split(' · ').pop():'Todos os sites'; u.textContent=siteSel?'Site':'Visão geral'; } }
+  $('#sites').querySelectorAll('.chip').forEach(c=>c.onclick=()=>{ siteSel=c.dataset.s; renderSites(); if(TV){ R3.focusSite(siteSel); return; } if(siteSel==='__cofre'){ R3.focusSafe(); return; } R3.focusSite(siteSel); const k=S.devices.findIndex(d=>(d.site||'Sem site')===siteSel); if(siteSel&&k>=0&&k!==cur){ cur=k; renderTabs(); renderDetail(); renderFilters(); renderTable(); R3.select(k,undefined,true); } });
 }
 /* ---------- legend ---------- */
 $('#legend3d').innerHTML = ST_KEYS.slice(0,4).map(k=>`<span><span class="sw" style="background:${STATUS[k].c}"></span>${k==='PARCIAL'?'Proto down':STATUS[k].l}</span>`).join('');
@@ -768,7 +798,7 @@ const R3 = (function(){
   }
   let bounds={min:0,max:0};
   function rebuildAll(){
-    clearWorld(); buildSafe(); const L=layout(); let x=SAFE_X+16;
+    clearWorld(); if(!TV) buildSafe(); else safe=null; const L=layout(); let x=TV?0:SAFE_X+16;
     L.forEach(st=>{ const x0=x; st.racks.forEach(rk=>{ const need=rk.ks.reduce((a,k)=>a+unitsOf(S.devices[k]),0)+1; const n=Math.max(MINSLOTS,need); const R=buildRack(x+W/2,rk,n); racks[st.site+'||'+rk.rack]=R; let slot=1; rk.ks.forEach(k=>{ slot+=buildDev(k,R.g,slot,n); }); x+=W+1.5+RACK_GAP; });
       const x1=x-RACK_GAP; const cx=(x0+x1)/2, wd=x1-x0;
       const plate=new THREE.Mesh(new THREE.PlaneGeometry(wd+6,D+16),new THREE.MeshBasicMaterial({color:0x140075,transparent:true,opacity:.35,depthWrite:false})); plate.rotation.x=-Math.PI/2; plate.position.set(cx,.01,2); world.add(plate);
@@ -789,15 +819,15 @@ const R3 = (function(){
   function focusRack(k){ const d=devs[k]; if(!d) return; camT.x=d.rackG.position.x+world.position.x; camT.y=Math.max(9,d.y*.75+3); camT.dist=48; camT.phi=1.3; tourHold=performance.now()+20000; }
   function focusSite(s){ if(!s||!sites[s]){ overview(); tourHold=performance.now()+20000; return; } const st=sites[s]; camT.x=st.cx+world.position.x; camT.y=st.h/2+1; camT.dist=Math.max(58,st.wd*1.15+30); camT.phi=1.22; tourHold=performance.now()+20000; }
   // automatic tour through sites while auto-giro is on
-  let tourHold=0, tourIdx=-1, tourNext=0;
-  function tourStep(now){ if(!auto||drag||now<tourHold||now<tourNext) return; const names=Object.keys(sites); if(!names.length) return; tourIdx=(tourIdx+1)%(names.length+1);
+  let tourHold=0, tourIdx=-1, tourNext=0, pinned=false;
+  function tourStep(now){ if(pinned) { if(now>tourHold&&siteSel&&sites[siteSel]) focusSite(siteSel); return; } if(!auto||drag||now<tourHold||now<tourNext) return; const names=Object.keys(sites); if(!names.length) return; tourIdx=(tourIdx+1)%(names.length+1);
     if(tourIdx===names.length){ overview(); siteSel=''; } else { const s=names[tourIdx]; const st=sites[s]; camT.x=st.cx+world.position.x; camT.y=st.h/2+1; camT.dist=Math.max(58,st.wd*1.15+30); camT.phi=1.22; siteSel=s; }
     try{ renderSites(); }catch(e){} tourNext=now+7000; }
   function placeCam(){ cam.position.set(tgt.x+dist*Math.sin(phi)*Math.sin(theta), tgt.y+dist*Math.cos(phi), tgt.z+dist*Math.sin(phi)*Math.cos(theta)); cam.lookAt(tgt); }
   function resize(){ const w=stage.clientWidth,h=stage.clientHeight; renderer.setSize(w,h); cam.aspect=w/h; cam.updateProjectionMatrix(); }
   new ResizeObserver(resize).observe(stage);
-  let drag=null, moved=0; const el=renderer.domElement;
-  el.addEventListener('pointerdown',e=>{ drag={x:e.clientX,y:e.clientY,b:e.button||(e.shiftKey?2:0)}; moved=0; el.setPointerCapture(e.pointerId); });
+  let drag=null, moved=0, lastTouch=0; const el=renderer.domElement;
+  el.addEventListener('pointerdown',e=>{ lastTouch=performance.now(); drag={x:e.clientX,y:e.clientY,b:e.button||(e.shiftKey?2:0)}; moved=0; el.setPointerCapture(e.pointerId); });
   el.addEventListener('contextmenu',e=>e.preventDefault());
   el.addEventListener('pointermove',e=>{ if(drag){ const dx=e.clientX-drag.x, dy=e.clientY-drag.y; moved+=Math.abs(dx)+Math.abs(dy);
       if(drag.b===2){ camT.x-=dx*dist*.0016*Math.cos(theta); camT.y=Math.max(2,camT.y+dy*dist*.0012); }
@@ -805,7 +835,7 @@ const R3 = (function(){
       drag.x=e.clientX; drag.y=e.clientY; if(moved>4){ auto=false; updBtns(); } } hover(e); });
   el.addEventListener('pointerup',e=>{ const was=drag; drag=null; if(was&&moved<5) click(e); });
   el.addEventListener('pointerleave',()=>tip(null));
-  el.addEventListener('wheel',e=>{ e.preventDefault(); camT.dist=Math.max(14,Math.min(260,camT.dist*(1+e.deltaY*.001))); },{passive:false});
+  el.addEventListener('wheel',e=>{ e.preventDefault(); lastTouch=performance.now(); camT.dist=Math.max(14,Math.min(260,camT.dist*(1+e.deltaY*.001))); },{passive:false});
   const ray=new THREE.Raycaster(), mv=new THREE.Vector2();
   function pick(e){ const r=el.getBoundingClientRect(); mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1); ray.setFromCamera(mv,cam); const hits=ray.intersectObjects(world.children,true).filter(h=>h.object.userData&&(h.object.userData.k!==undefined||h.object.userData.safe)); return hits[0]&&hits[0].object.userData; }
   let hovLed=null;
@@ -817,7 +847,7 @@ const R3 = (function(){
     else if(u){ const d=S.devices[u.k], c=counts(d.ports); tip(e,`<b>${esc(d.name)}</b><div class="t">${esc(d.model)} · ${esc(d.mgmt||'')}</div><div class="t">${esc(d.site)} · rack ${esc(rackName(d))}</div><div>${d.ports.length} interfaces · <span style="color:${STATUS.UP.c}">${c.UP} up</span> · <span style="color:${STATUS.DOWN.c}">${c.DOWN} down</span></div>`); }
     else tip(null);
   }
-  function click(e){ const u=pick(e); if(!u) return; if(u.safe){ openVault(); return; } if(u.port){ select(u.k,{port:u.idx}); flashRow(u.idx); } else select(u.k); }
+  function click(e){ const u=pick(e); if(!u||TV) return; if(u.safe){ openVault(); return; } if(u.port){ select(u.k,{port:u.idx}); flashRow(u.idx); } else select(u.k); }
   function tip(e,h){ const t=$('#tip'); if(!e){ t.style.opacity=0; return; } t.innerHTML=h; t.style.opacity=1; const x=Math.min(innerWidth-t.offsetWidth-12,e.clientX+14), y=Math.min(innerHeight-t.offsetHeight-12,e.clientY+14); t.style.left=x+'px'; t.style.top=y+'px'; }
   function flashRow(idx){ if(!document.querySelector(`#tb tr[data-i="${idx}"]`)){ ['#q','#fSt','#fSvc','#fTp','#fZ'].forEach(s=>$(s).value=''); renderTable(); } const tr=document.querySelector(`#tb tr[data-i="${idx}"]`); if(!tr) return; tr.scrollIntoView({block:'center',behavior:'smooth'}); tr.classList.remove('flash'); void tr.offsetWidth; tr.classList.add('flash'); }
   function updBtns(){ $('#bSpin').style.borderColor=auto?'var(--cyan)':''; $('#bLinks').style.borderColor=linkGrp.visible?'var(--cyan)':''; }
@@ -829,6 +859,7 @@ const R3 = (function(){
   function loop(t){
     requestAnimationFrame(loop);
     const time=t/1000, intro=Math.min(1,(t-t0)/2200);
+    if(TV && !auto && !drag && t-lastTouch>30000){ auto=true; }
     if(auto && !drag){ camT.theta=-.35+Math.sin(time*.15)*.4; tourStep(t); }
     theta+=(camT.theta-theta)*.06; phi+=(camT.phi-phi)*.06; dist+=(camT.dist-dist)*.06; tgt.x+=(camT.x-tgt.x)*.06; tgt.y+=(camT.y-tgt.y)*.06;
     placeCam();
@@ -857,6 +888,7 @@ const R3 = (function(){
     relabel(){ const k=selK; rebuildAll(); selK=k; },
     focusPort(k,idx){ if(focusLed) focusLed.scale.set(1,1,1); focusLed=devs[k]?devs[k].leds.find(l=>l.userData.idx===idx)||null:null; },
     focusSite(s){ focusSite(s); },
+    hold(s){ pinned=!!s; },   // TV fixa num site: continua animando, mas sem passear pelos outros
     focusSafe(){ camT.x=SAFE_X+world.position.x; camT.y=8; camT.dist=44; camT.phi=1.22; camT.theta=.35; tourHold=performance.now()+20000; },
     safeState(o){ if(safe) safe.target=o?1:0; }
   };
@@ -1055,6 +1087,27 @@ function bindDevAccess(){
 }
 $('#bCofre').onclick=()=>openVault();
 
+/* ---------- modo TV ---------- */
+function tvStart(k0, want){
+  R3.select(-1, undefined, true);   // sem equipamento destacado na TV
+  // /tv#olt-c300-casqueiro (equipamento) ou /tv#casqueiro (site): a TV abre parada nesse site
+  const slug = x => String(x||'').toLowerCase().replace(/\s+/g,'-');
+  const dv = want && S.devices.find(d => slug(d.name) === want);
+  const site = dv ? (dv.site||'Sem site') : (want && [...new Set(S.devices.map(d=>d.site||'Sem site'))].find(s => slug(s).includes(want)));
+  if (site) { siteSel = site; renderSites(); R3.focusSite(site); R3.hold(site); }
+  const clk = () => { const n = new Date(); $('#tvH').textContent = n.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); $('#tvD').textContent = n.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); };
+  clk(); setInterval(clk, 10000);
+  let it; const idle = () => { document.body.classList.remove('idle'); clearTimeout(it); it = setTimeout(() => document.body.classList.add('idle'), 4000); };
+  addEventListener('pointermove', idle); idle();
+  // F ou duplo clique: tela cheia
+  const fs = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(()=>{}); };
+  addEventListener('dblclick', fs); addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') fs(); });
+  // documentação editada por alguém: atualiza a cena sozinha (a cada 2 min)
+  setInterval(async () => { if (document.hidden) return; try { const r = await api('GET', '/api/dados'); if (r.rev !== REV && Array.isArray(r.doc.devices) && r.doc.devices.length) { S = r.doc; REV = r.rev; applyZ(); R3.rebuildAll(); R3.select(-1, undefined, true); renderSites(); } } catch (e) {} }, 120000);
+  // TV ligada dias seguidos: recarrega a página toda madrugada (04h)
+  setInterval(() => { const n = new Date(); if (n.getHours() === 4 && n.getMinutes() === 0) location.reload(); }, 60000);
+}
+
 /* ---------- boot ---------- */
 let booted = false;
 (async function boot(){
@@ -1069,8 +1122,9 @@ let booted = false;
     if (!S.devices.length) S.devices.push({id:'d'+Date.now(),name:'NOVO EQUIPAMENTO',model:'',site:'',rack:'',role:'',mgmt:'',notes:'',zabbix_hosts:[],ports:[]});
     const want = decodeURIComponent((location.hash||'').slice(1)).toLowerCase();
     let k0 = S.devices.findIndex(d => d.name.toLowerCase().replace(/\s+/g,'-') === want); if (k0 < 0) k0 = 0;
-    await vLoad(); R3.init();
+    if (!TV) await vLoad(); R3.init();
     renderKPIs(); renderSites(); updSave(); select(k0,{fromUser:false}); booted = true;
+    if (TV) tvStart(k0, want);
     $('#boot').remove();
   } catch (e) {
     console.error(e);
