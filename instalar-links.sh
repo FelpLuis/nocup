@@ -491,6 +491,16 @@ def reduzir_max(vals, k):
     return out
 
 
+def reduzir_min(vals, k):
+    if k <= 1:
+        return list(vals)
+    out = []
+    for i in range(0, len(vals), k):
+        bloco = [v for v in vals[i:i + k] if v is not None]
+        out.append(min(bloco) if bloco else None)
+    return out
+
+
 def arred(v):
     return None if v is None else int(round(v))
 
@@ -1192,6 +1202,7 @@ class Coletor:
             res["portas"] = info.pop("_portas")
             res["link"] = info
             res["secao"] = sec.get("titulo")
+            res["optica"] = self.optica_hist(d, sec, t0, t1, dur, agora)
         else:
             res["link"] = {"id": d["id"], "nome": d["nome"], "total": True, "links": [x["id"] for x in defs]}
         data = json.dumps(res, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -1199,6 +1210,79 @@ class Coletor:
         if len(self.cache_det) > 200:
             self.cache_det = {k: v for k, v in self.cache_det.items() if agora - v[0] < 30}
         return data
+
+    def optica_hist(self, d, sec, t0, t1, dur, agora):
+        """Histórico de RX/TX (dBm) de cada porta do link: pior lane de cada balde."""
+        rx_alarme = d.get("rx_alarme", sec.get("rx_alarme"))
+        rx_aviso = d.get("rx_aviso", sec.get("rx_aviso") if "rx_alarme" not in d else None)
+        lista = self.def_portas(d)
+        escolhidas, vistos = [], set()
+        for papel, p, rotulo in lista:
+            k = (p["eq"], p["if"])
+            if k in vistos or not (p["itens"].get("rx") or p["itens"].get("tx")):
+                continue
+            vistos.add(k)
+            escolhidas.append((papel, p, rotulo))
+        if not escolhidas:
+            return None
+        regs = [r for _, p, _ in escolhidas for dd in ("rx", "tx") for r in p["itens"].get(dd) or []]
+        if dur <= 86400:
+            inicio, passo, n = t0, 60, dur // 60
+            linhas = self.zbx.historico(regs, t0 - 1800, agora)
+        else:
+            inicio, passo = (t0 // 3600) * 3600, 3600
+            n = int((t1 - inicio) // 3600) + 1
+            linhas = self.zbx.tendencia(regs, inicio, agora)
+        por = {}
+        for row in linhas:
+            por.setdefault(str(row["itemid"]), []).append(row)
+        k = max(1, int(math.ceil(n / float(PONTOS_GRAFICO))))
+        r2 = lambda v: None if v is None else round(v, 2)
+        portas = []
+        for papel, p, rotulo in escolhidas:
+            esc = self.escala.get(p["hostid"], 1)
+            eqd = self.cfg["equipamentos"].get(p["eq"], {})
+            item = {"eq": p["eq"], "sigla": eqd.get("sigla", p["eq"]), "if": p["if"], "papel": papel, "rotulo": rotulo}
+            for dd in ("rx", "tx"):
+                rs = p["itens"].get(dd) or []
+                if not rs:
+                    continue
+                pior, media = [None] * n, [None] * n
+                for r in rs:
+                    f = esc if r["lane"] is not None else 1
+                    rows = por.get(r["id"], [])
+                    if passo == 60:
+                        amostras = sorted((int(x["clock"]), float(x["value"]) * f) for x in rows)
+                        arr = soma_por_minuto([amostras], inicio, n, max(600, r["delay"] * 2))
+                        arr_m = arr
+                    else:
+                        arr, arr_m = [None] * n, [None] * n
+                        for x in rows:
+                            i = int((int(x["clock"]) - inicio) // 3600)
+                            if 0 <= i < n:
+                                arr[i] = float(x["value_min"]) * f
+                                arr_m[i] = float(x["value_avg"]) * f
+                    for i in range(n):
+                        if arr[i] is not None and (pior[i] is None or arr[i] < pior[i]):
+                            pior[i] = arr[i]
+                        if arr_m[i] is not None and (media[i] is None or arr_m[i] < media[i]):
+                            media[i] = arr_m[i]
+                vals = [(v, i) for i, v in enumerate(pior) if v is not None]
+                vm = [v for v in media if v is not None]
+                mn = min(vals) if vals else (None, None)
+                lim = self.limites_opticos(p, dd, esc, rx_alarme, rx_aviso)
+                item[dd] = {
+                    "serie": [r2(v) for v in reduzir_min(pior, k)],
+                    "pior": {"v": r2(mn[0]), "t": inicio + passo * mn[1] if mn[1] is not None else None},
+                    "media": r2(sum(vm) / len(vm)) if vm else None,
+                    "lim": [r2(x) for x in lim],
+                    "lanes": len(rs) if len(rs) > 1 else None,
+                }
+            if item.get("rx") or item.get("tx"):
+                portas.append(item)
+        if not portas:
+            return None
+        return {"inicio": inicio, "passo": passo * k, "fonte": "historico" if passo == 60 else "tendencia", "portas": portas}
 
     def erros_24h(self, d):
         chave = ("e24", d["id"])
@@ -1781,6 +1865,14 @@ footer.fonte{margin-top:var(--s-6);text-align:center;font-size:var(--fs-12);colo
 .graf .mira{stroke:var(--text-3);stroke-width:1}
 .graf .pt{stroke:var(--surface-1);stroke-width:2}
 .graf.recarregando svg{opacity:.45;transition:opacity var(--dur-2)}
+.sinal{margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px solid var(--line)}
+.sinal h4{margin:0 0 var(--s-2);font-size:var(--fs-11);font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em}
+.sinal .graf svg{height:180px}
+.sinal .picos{margin-top:var(--s-2);padding-top:var(--s-2)}
+.graf .lim{stroke-width:1;stroke-dasharray:4 4}
+.graf .lim.alarme{stroke:var(--danger-text)} .graf .lim.aviso{stroke:var(--warn-text)}
+.graf .lim-t{font-size:10px;font-weight:600}
+.graf .lim-t.alarme{fill:var(--danger-text)} .graf .lim-t.aviso{fill:var(--warn-text)}
 .dica{position:absolute;top:0;pointer-events:none;background:var(--surface-glass);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
   border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:var(--s-2) var(--s-3);box-shadow:var(--shadow-2);font-size:var(--fs-12);min-width:150px;white-space:nowrap}
 .dica .h{color:var(--text-3);font-weight:600;margin-bottom:2px}
@@ -1949,7 +2041,7 @@ footer.fonte{margin-top:var(--s-6);text-align:center;font-size:var(--fs-12);colo
     return bpsTxt(v);
   }
   function pct(v) { return v == null ? '—' : nf(v < 10 && v % 1 ? 1 : 0).format(v) + '%'; }
-  function dbm(v) { return v == null ? '—' : nf(1).format(v).replace('-', '−'); }
+  function dbm(v) { return v == null ? '—' : nf(1).format(Math.abs(v) < 0.05 ? 0 : v).replace('-', '−'); }
   function inteiro(v) { return nf(0).format(v || 0); }
   function hora(t) { var d = new Date(t * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function dia(t) { var d = new Date(t * 1000); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1); }
@@ -2368,11 +2460,12 @@ footer.fonte{margin-top:var(--s-6);text-align:center;font-size:var(--fs-12);colo
       }
       // portas
       var bp = el('div', 'bloco'); bp.appendChild(el('h3', null, 'Portas'));
-      var lp = el('ul', 'portas');
-      d.portas.forEach(function (p) { lp.appendChild(itemPorta(p)); });
+      var lp = el('ul', 'portas'), sinais = [];
+      d.portas.forEach(function (p) { lp.appendChild(itemPorta(p, d.optica, sinais)); });
       bp.appendChild(lp);
       if (d.portas.some(function (p) { return p.papel === 'membros'; })) bp.appendChild(el('p', 'nota-p', 'A capacidade soma as portas físicas do trunk que estão no ar. Erros e RX/TX vêm das portas físicas.'));
       corpo.appendChild(bp);
+      sinais.forEach(function (q) { desenharSinal(q[0], d.optica, q[1]); });
     } else if (d.link && d.link.total) {
       var bt2 = el('div', 'bloco'); bt2.appendChild(el('h3', null, 'Links somados'));
       var lt = el('ul', 'portas');
@@ -2401,7 +2494,12 @@ footer.fonte{margin-top:var(--s-6);text-align:center;font-size:var(--fs-12);colo
     return p;
   }
   var PAPEIS = { trafego: 'tráfego', membros: 'membro do trunk', outra_ponta: 'outra ponta' };
-  function itemPorta(p) {
+  function acharOptica(op, p) {
+    if (!op || !op.portas) return null;
+    for (var i = 0; i < op.portas.length; i++) if (op.portas[i].eq === p.eq && op.portas[i]['if'] === p['if']) return op.portas[i];
+    return null;
+  }
+  function itemPorta(p, op, sinais) {
     var li = el('li', 'porta');
     var cab = el('div', 'porta-cab'); cab.appendChild(pillPorta(p.achada ? p.status : null));
     cab.appendChild(el('b', null, p.sigla + ' · ' + abrev(p['if'])));
@@ -2427,6 +2525,28 @@ footer.fonte{margin-top:var(--s-6);text-align:center;font-size:var(--fs-12);colo
     item('Erros 1 h', inteiro(p.erros1h), p.erros24h != null ? inteiro(p.erros24h) + ' em 24 h' : null, ne);
     item('Descartes 1 h', inteiro(p.desc1h), p.desc24h != null ? inteiro(p.desc24h) + ' em 24 h' : null);
     li.appendChild(dl);
+    var po = acharOptica(op, p);
+    if (po && sinais) {
+      var bs = el('div', 'sinal'); bs.appendChild(el('h4', null, 'Sinal RX / TX'));
+      var g = el('div', 'graf'); g.dataset.eq = p.eq; g.dataset['if'] = p['if']; bs.appendChild(g);
+      var legd = el('div', 'legenda');
+      [['in', 'RX', po.rx], ['out', 'TX', po.tx]].forEach(function (q) { if (!q[2]) return; var s = el('span'); s.appendChild(el('i', 'chave ' + q[0])); s.appendChild(document.createTextNode(q[1] + (q[2].lanes ? ' (pior de ' + q[2].lanes + ' lanes)' : ''))); legd.appendChild(s); });
+      legd.appendChild(el('span', 'nota', 'mínimo de cada ' + passoTxt(op.passo)));
+      bs.appendChild(legd);
+      var pc = el('dl', 'picos');
+      [['in', 'Pior RX', po.rx], ['out', 'Pior TX', po.tx]].forEach(function (q) {
+        if (!q[2]) return;
+        var w = el('div'); var dt = el('dt'); dt.appendChild(el('i', 'chave ' + q[0])); dt.appendChild(document.createTextNode(q[1])); w.appendChild(dt);
+        var pv = q[2].pior || {};
+        var dd = el('dd', 'num', pv.v != null ? dbm(pv.v) + ' dBm' : '—');
+        var quando = pv.t ? dia(pv.t) + ' às ' + hora(pv.t) : '';
+        dd.appendChild(el('small', null, (quando ? quando + ' · ' : '') + 'média ' + (q[2].media != null ? dbm(q[2].media) + ' dBm' : '—')));
+        w.appendChild(dd); pc.appendChild(w);
+      });
+      bs.appendChild(pc);
+      li.appendChild(bs);
+      sinais.push([g, po]);
+    }
     return li;
   }
 
@@ -2545,10 +2665,106 @@ footer.fonte{margin-top:var(--s-6);text-align:center;font-size:var(--fs-12);colo
     });
     s.addEventListener('blur', esconder);
   }
+  // ---------- gráfico de sinal óptico (dBm) de uma porta ----------
+  function desenharSinal(box, op, po) {
+    var NS = 'http://www.w3.org/2000/svg';
+    box.textContent = '';
+    var W = Math.max(260, box.clientWidth || 300), H = 180, pl = 40, pr = 8, pt = 22, pb = 26;
+    var s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 ' + W + ' ' + H); s.setAttribute('role', 'img');
+    var a = po.rx ? po.rx.serie : [], b = po.tx ? po.tx.serie : [], n = Math.max(a.length, b.length);
+    var vals = a.concat(b).filter(function (v) { return v != null; });
+    s.setAttribute('aria-label', 'Sinal óptico de ' + po.sigla + ' ' + po['if'] + ': pior RX ' + dbm(po.rx && po.rx.pior && po.rx.pior.v) + ' dBm, pior TX ' + dbm(po.tx && po.tx.pior && po.tx.pior.v) + ' dBm.');
+    var lo = vals.length ? Math.min.apply(null, vals) : -10, hi = vals.length ? Math.max.apply(null, vals) : 0;
+    // limites de alarme/aviso perto dos dados entram na escala
+    var lims = [];
+    [['rx', 'RX'], ['tx', 'TX']].forEach(function (q) {
+      var o = po[q[0]]; if (!o || !o.lim) return;
+      if (o.lim[0] != null) lims.push({ v: o.lim[0], c: 'alarme', t: q[1] + ' mín. ' + dbm(o.lim[0]) });
+    });
+    lims = lims.filter(function (l) { return l.v >= lo - 4 && l.v <= hi + 4; });
+    lims.forEach(function (l) { if (l.v < lo) lo = l.v; if (l.v > hi) hi = l.v; });
+    var rng = Math.max(hi - lo, 1), passos = [0.5, 1, 2, 5, 10, 20];
+    var pa = passos.filter(function (x) { return rng / x <= 4; })[0] || 20;
+    var y0 = Math.floor((lo - rng * 0.08) / pa) * pa, y1 = Math.ceil((hi + rng * 0.08) / pa) * pa;
+    if (y1 - y0 < pa * 2) y1 = y0 + pa * 2;
+    function X(i) { return pl + (n > 1 ? i / (n - 1) : 0) * (W - pl - pr); }
+    function Y(v) { return pt + (y1 - v) / (y1 - y0) * (H - pt - pb); }
+    function mk(tag, attrs, txt) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (txt != null) e.textContent = txt; s.appendChild(e); return e; }
+    for (var v = y0; v <= y1 + 1e-9; v += pa) {
+      mk('line', { x1: pl, x2: W - pr, y1: Y(v), y2: Y(v), 'class': 'grade-l' });
+      mk('text', { x: pl - 6, y: Y(v) + 4, 'text-anchor': 'end', 'class': 'eixo' }, dbm(v).replace(/,0$/, ''));
+    }
+    mk('text', { x: pl - 6, y: 10, 'text-anchor': 'end', 'class': 'eixo' }, 'dBm');
+    var dur = n * op.passo, alvo = W < 420 ? 4 : 6;
+    var pTs = [600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800];
+    var pT = pTs.filter(function (p) { return dur / p <= alvo; })[0] || 604800;
+    var tz = new Date().getTimezoneOffset() * 60, t0 = op.inicio, t1 = op.inicio + (n - 1) * op.passo;
+    for (var tm = Math.ceil((t0 - tz) / pT) * pT + tz; tm <= t1; tm += pT) {
+      var xx = X((tm - t0) / op.passo);
+      if (xx < pl + 14 || xx > W - pr - 14) continue;
+      mk('text', { x: xx, y: H - 8, 'text-anchor': 'middle', 'class': 'eixo' }, pT >= 86400 ? dia(tm) : hora(tm));
+    }
+    lims.forEach(function (l, j) {
+      mk('line', { x1: pl, x2: W - pr, y1: Y(l.v), y2: Y(l.v), 'class': 'lim ' + l.c });
+      var junto = j > 0 && Math.abs(Y(l.v) - Y(lims[0].v)) < 14;
+      mk('text', { x: junto ? pl + 4 : W - pr, y: Y(l.v) - 4, 'text-anchor': junto ? 'start' : 'end', 'class': 'lim-t ' + l.c }, l.t);
+    });
+    function caminho(arr) {
+      var d = '', on = false;
+      arr.forEach(function (v, i) { if (v == null) { on = false; return; } d += (on ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); on = true; });
+      return d;
+    }
+    mk('path', { d: caminho(b), 'class': 'lo' });
+    mk('path', { d: caminho(a), 'class': 'li' });
+    if (!vals.length) mk('text', { x: (pl + W - pr) / 2, y: H / 2, 'text-anchor': 'middle', 'class': 'eixo' }, 'Sem leituras no período');
+    var mira = mk('line', { y1: pt, y2: H - pb, 'class': 'mira', visibility: 'hidden' });
+    var pto = mk('circle', { r: 4, fill: 'var(--serie-out)', 'class': 'pt', visibility: 'hidden' });
+    var pti = mk('circle', { r: 4, fill: 'var(--serie-in)', 'class': 'pt', visibility: 'hidden' });
+    box.appendChild(s);
+    var dica = el('div', 'dica'); dica.hidden = true; box.appendChild(dica);
+    function mostrar(clientX) {
+      if (!n) return;
+      var r = s.getBoundingClientRect(); var x = (clientX - r.left) * W / r.width;
+      var i = Math.round((x - pl) / (W - pl - pr) * (n - 1)); i = Math.max(0, Math.min(n - 1, i));
+      var xx = X(i); mira.setAttribute('x1', xx); mira.setAttribute('x2', xx); mira.setAttribute('visibility', 'visible');
+      [[pti, a[i]], [pto, b[i]]].forEach(function (q) { if (q[1] == null) q[0].setAttribute('visibility', 'hidden'); else { q[0].setAttribute('cx', xx); q[0].setAttribute('cy', Y(q[1])); q[0].setAttribute('visibility', 'visible'); } });
+      var ts = op.inicio + i * op.passo;
+      dica.textContent = '';
+      dica.appendChild(el('div', 'h', (op.passo >= 3600 ? dia(ts) + ' ' : '') + hora(ts) + (op.passo > 60 ? '–' + hora(ts + op.passo) : '')));
+      [['in', 'RX', a[i], po.rx], ['out', 'TX', b[i], po.tx]].forEach(function (q) {
+        if (!q[3]) return;
+        var l = el('div', 'l'); l.appendChild(el('i', 'chave ' + q[0])); l.appendChild(el('b', 'num', q[2] == null ? '—' : dbm(q[2]) + ' dBm')); l.appendChild(el('span', null, q[1])); dica.appendChild(l);
+      });
+      dica.hidden = false;
+      var bw = box.clientWidth, dw = dica.offsetWidth, px = xx / W * bw;
+      var left = px + 12; if (left + dw > bw) left = px - dw - 12; if (left < 0) left = 0;
+      dica.style.left = left + 'px';
+    }
+    function esconder() { dica.hidden = true; [mira, pti, pto].forEach(function (e) { e.setAttribute('visibility', 'hidden'); }); }
+    s.addEventListener('pointermove', function (e) { mostrar(e.clientX); });
+    s.addEventListener('pointerdown', function (e) { mostrar(e.clientX); });
+    s.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') esconder(); });
+    s.addEventListener('pointercancel', esconder);
+    s.tabIndex = 0;
+    var foco = n - 1;
+    s.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault(); foco = Math.max(0, Math.min(n - 1, foco + (e.key === 'ArrowRight' ? 1 : -1)));
+      var r = s.getBoundingClientRect(); mostrar(r.left + X(foco) / W * r.width);
+    });
+    s.addEventListener('blur', esconder);
+  }
+  function redesenharSinais() {
+    if (!S.det || !S.det.optica) return;
+    document.querySelectorAll('#folhaCorpo .sinal .graf').forEach(function (g) {
+      var po = acharOptica(S.det.optica, { eq: g.dataset.eq, 'if': g.dataset['if'] });
+      if (po) desenharSinal(g, S.det.optica, po);
+    });
+  }
   var redim = null;
   window.addEventListener('resize', function () {
     clearTimeout(redim);
-    redim = setTimeout(function () { if (S.det && S.aberto) { var g = $('.graf', $('#folhaCorpo')); if (g) desenharGrafico(g, S.det.serie, S.det.link && !S.det.link.total ? S.det.link : null); } }, 150);
+    redim = setTimeout(function () { if (S.det && S.aberto) { var g = $('.graf', $('#folhaCorpo')); if (g) desenharGrafico(g, S.det.serie, S.det.link && !S.det.link.total ? S.det.link : null); redesenharSinais(); } }, 150);
   });
 
   // ---------- menu, tema, sessão ----------
