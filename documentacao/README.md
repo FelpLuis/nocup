@@ -20,6 +20,7 @@ Endereço: **https://documentacao.noc.updown.com.br**
 - **Fixar num site:** `/tv#casqueiro` (parte do nome do site) ou `/tv#olt-c300-casqueiro` (nome do equipamento → o site dele).
 - Status do Zabbix atualiza a cada 1 min e a documentação a cada 2 min, sem recarregar; a página recarrega sozinha às 04h.
 - **F** ou duplo clique: tela cheia. O cursor some depois de 4 s parado. Se alguém mexer na cena, o passeio volta sozinho em 30 s.
+- Renderização: resolução ajustada sozinha pelo FPS (nunca abaixo da nativa na TV; em máquina fraca trava em 30 FPS estáveis), etiquetas em alta resolução e memória de vídeo liberada a cada atualização da cena.
 - Precisa de login como o resto do site (com o portal, o usuário da TV precisa ter o sistema Documentação liberado).
 
 ## Cofre de acessos (pessoal)
