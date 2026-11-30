@@ -85,6 +85,12 @@
   .alert.pon{--k:var(--crit);background:linear-gradient(90deg,rgba(255,59,92,.2),rgba(255,59,92,.04) 60%);border-color:rgba(255,59,92,.45);animation:enter .55s cubic-bezier(.2,.9,.3,1.2),glow 2s infinite .6s}
   .alert.cto{--k:var(--crit2);background:linear-gradient(90deg,rgba(255,122,69,.14),rgba(255,122,69,.03) 60%);border-color:rgba(255,122,69,.35)}
   .alert.parcial{--k:var(--warn);background:linear-gradient(90deg,rgba(255,176,32,.09),transparent 60%);border-color:rgba(255,176,32,.25)}
+  /* cor pela causa: queda de energia = amarelo, rompimento de fibra = vermelho */
+  .alert.energia{--k:#ffd400;background:linear-gradient(90deg,rgba(255,212,0,.2),rgba(255,212,0,.04) 60%);border-color:rgba(255,212,0,.5)}
+  .alert.fibra{--k:var(--crit);background:linear-gradient(90deg,rgba(255,59,92,.22),rgba(255,59,92,.04) 60%);border-color:rgba(255,59,92,.55)}
+  .alert.pon.energia:not(.leaving){animation:enter .55s cubic-bezier(.2,.9,.3,1.2),glowE 2s infinite .6s}
+  .alert.pon.energia .ico{animation:ringE 1.4s infinite}
+  .alert .tq{margin-left:calc(.4*var(--u))}
   .alert.new{box-shadow:0 0 0 2px var(--k), 0 0 calc(3*var(--u)) var(--k)}
   .alert.leaving{animation:leave .7s ease forwards}
   .badge{display:inline-block;white-space:nowrap;font-size:calc(.85*var(--u));font-weight:800;letter-spacing:.14em;padding:calc(.25*var(--u)) calc(.7*var(--u));
@@ -230,6 +236,8 @@
   @keyframes blinkTile{50%{background:rgba(255,59,92,.45)}}
   @keyframes glow{50%{box-shadow:0 0 calc(2.4*var(--u)) rgba(255,59,92,.45)}}
   @keyframes ring{0%{box-shadow:0 0 0 0 rgba(255,59,92,.6)}100%{box-shadow:0 0 0 calc(1.6*var(--u)) rgba(255,59,92,0)}}
+  @keyframes glowE{50%{box-shadow:0 0 calc(2.4*var(--u)) rgba(255,212,0,.45)}}
+  @keyframes ringE{0%{box-shadow:0 0 0 0 rgba(255,212,0,.6)}100%{box-shadow:0 0 0 calc(1.6*var(--u)) rgba(255,212,0,0)}}
   @keyframes pulseBg{50%{filter:brightness(1.25)}}
   @keyframes breathe{50%{box-shadow:0 0 calc(4*var(--u)) rgba(31,214,138,.35)}}
 </style>
@@ -328,6 +336,22 @@
   paintSnd();
 
   // ---------- render ----------
+  // Causa da queda: o servidor manda a.queda ("energia" | "fibra"); sem ele, lê o texto da causa
+  function queda(a) {
+    if (a.queda === 'energia' || a.queda === 'fibra') return a.queda;
+    const t = {energia: 0, fibra: 0};
+    let seen = false;
+    String(a.causa || '').split(/[·\n;|]+/).forEach(seg => {
+      const s = seg.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+      const k = /ENERGIA|DYING|GASP|POWER/.test(s) ? 'energia'
+              : /FIBRA|ROMPIMENTO|\bLOS\b|\bLOSI\b|\bLOFI\b/.test(s) ? 'fibra' : null;
+      if (!k) return;
+      seen = true;
+      const n = [...s.matchAll(/(\d+)\s*ONU/g)].reduce((x, m) => x + +m[1], 0);
+      t[k] += n || 1;
+    });
+    return seen ? (t.energia > t.fibra ? 'energia' : 'fibra') : null;
+  }
   function cardHTML(a) {
     const where = [
       a.olt_name ? `OLT <b>${esc(a.olt_name)}</b>` : '',
@@ -341,7 +365,7 @@
     return `
       <div class="ico">${ICON[a.kind]}</div>
       <div>
-        <span class="badge">${LABEL[a.kind]}</span>
+        <span class="badge">${LABEL[a.kind]}</span>${queda(a) ? `<span class="badge tq">${queda(a) === 'energia' ? 'ENERGIA' : 'FIBRA'}</span>` : ''}
         <h3>${esc(a.title)}</h3>
         ${a.endereco ? `<div class="end"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg><span>${esc(a.endereco)}</span></div>` : ''}
         <div class="meta">${where}</div>
@@ -382,6 +406,9 @@
       } else {
         el.className = el.className.replace(/\b(pon|cto|parcial)\b/, a.kind);
       }
+      const q = queda(a);
+      el.classList.toggle('energia', q === 'energia');
+      el.classList.toggle('fibra', q === 'fibra');
       if (el._h !== html) { el.innerHTML = html; el._h = html; }
       if (prev ? prev.nextSibling !== el : box.firstChild !== el) {
         prev ? prev.after(el) : box.prepend(el);

@@ -16,6 +16,7 @@ A tela não tem regra própria para CTO: ela lê no Zabbix **as ações que envi
 | **CTOs ignoradas** | ERRO, CLIENTES FUSIONADOS e EQUIPAMENTO COM CLIENTE nunca aparecem (`CTO_IGNORAR` no `config.env`) |
 | **OLT e PON da CTO** | vêm da lista "CTOs em queda (lista por PON)" do script do IXC no Zabbix; "C350 CENTRAL" (nome no IXC) = Vila Natal (`OLT_ALIASES`) |
 | **Endereço da CTO** | cadastro da caixa FTTH no IXC (`rad_caixa_ftth`), lido 1x por hora com o token do `IXC_TOKEN` (o mesmo da macro `{$IXC_TOKEN}` do Zabbix) |
+| **Cor do card pela causa** | **amarelo** = queda de energia (dying gasp); **vermelho** = rompimento de fibra (LOS). A causa vem do `causaCTO[NNN]` ou da lista do IXC ("PON 1/8/2 · Rompimento de fibra: …"); com as duas, vence a que tem mais ONUs. Sem causa, o card fica na cor normal |
 | **PON sem cliente** | nunca é alerta, mesmo com a porta down na OLT; aparece apagada na grade |
 
 Se o token não puder ler as ações (`action.get`), a tela usa os problemas ativos do host `IXC - CTO`. Para usar exatamente as ações, dê ao usuário do token o papel **Admin** (leitura).
