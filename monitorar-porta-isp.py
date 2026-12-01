@@ -10,7 +10,7 @@ Feito para a porta 9 do F1A BASE, que liga a base da UpDown (30 de Abril), mas
 serve para qualquer porta/cliente:
 
   HOST=F1A PORTA=9 NOME="UpDown" DASH="Clientes ISP" python3 monitorar-porta-isp.py
-  IFACE="GE0/1/9(10G)" python3 monitorar-porta-isp.py     # nome exato, pula a escolha
+  IFACE="GigabitEthernet0/1/9.2028" python3 monitorar-porta-isp.py   # nome exato, pula a escolha
 
 O que faz, em ordem:
   1. entra na API do Zabbix local (127.0.0.1:19090) com o token da API
@@ -100,8 +100,8 @@ RX_NOME_ITEM = re.compile(r"^Interface\s+([^\s(:]+(?:\(\d+G\))?)(?:\((.*)\))?:\s
 
 
 def sem_sufixo(n):
-    """GE0/1/9(10G) -> GE0/1/9 (para achar a porta pelo número)"""
-    return re.sub(r"\(\d+G\)$", "", n)
+    """GE0/1/9.2028(10G) -> GE0/1/9.2028 (para achar a porta pelo número)"""
+    return re.sub(r"\(\d+G\)$", "", n.strip())
 
 
 def ok(m):    print("\033[32m✔\033[0m " + m, flush=True)
@@ -295,15 +295,25 @@ def achar_porta(api, host):
     ifs = interfaces_pelos_itens(api, host)
     ifs.update(por_snmp)       # o SNMP manda: índice atual de verdade
     if IFACE:
-        if IFACE not in ifs:
-            falha("Interface %s não encontrada no host." % IFACE)
-        cand = [IFACE]
+        # aceita como o "display interface brief" mostra: GigabitEthernet0/1/9.2028(10G) ou GE0/1/9.2028(10G)
+        alvo = [sem_sufixo(IFACE).lower(), sem_sufixo(IFACE).lower().replace("gigabitethernet", "ge", 1)]
+        cand = [n for n in ifs if sem_sufixo(n).lower() in alvo]
+        if not cand:
+            aviso("A interface %s não apareceu no SNMP nem nos itens do host." % IFACE)
+            info("Para achar o ifIndex: snmpwalk -v2c -c <comunidade> <ip> 1.3.6.1.2.1.31.1.1.1.1 | grep '%s'"
+                 % sem_sufixo(IFACE).split("/")[-1])
+            idx = input("ifIndex SNMP de %s (Enter cancela): " % sem_sufixo(IFACE)).strip()
+            if not idx.isdigit():
+                falha("Sem o ifIndex não dá para criar os itens.")
+            ifs[sem_sufixo(IFACE)] = {"idx": idx, "alias": "", "up": ""}
+            cand = [sem_sufixo(IFACE)]
     else:
-        cand = sorted(n for n in ifs if re.search(r"(^|[/:\D])%s$" % re.escape(PORTA), sem_sufixo(n))
+        # porta 9 e as subinterfaces dela (…0/1/9, …0/1/9.2028)
+        cand = sorted(n for n in ifs if re.search(r"(^|[/:\D])%s(\.\d+)?$" % re.escape(PORTA), sem_sufixo(n))
                       and not re.match(r"^(Vlanif|LoopBack|NULL|InLoopBack|Virtual|Tunnel)", n, re.I))
     if not cand:
         aviso("Nenhuma interface terminando em %s foi encontrada." % PORTA)
-        nome = input("Nome exato da interface (ex. GigabitEthernet0/1/9): ").strip()
+        nome = input("Nome exato da interface (ex. GigabitEthernet0/1/9.2028): ").strip()
         idx = ifs.get(nome, {}).get("idx") or input("ifIndex SNMP dela: ").strip()
         if not nome or not idx.isdigit():
             falha("Sem interface, nada a fazer.")
