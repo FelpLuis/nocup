@@ -655,11 +655,17 @@ class Engine:
                         pass
             lista = global_items.get("ixc.cto.quedas.lista", "") or ""
             em_queda = global_items.get("ixc.cto.em_queda.lista", "") or ""
-            lista_clock = max(gclock.get("ixc.cto.quedas.lista", 0), gclock.get("ixc.cto.em_queda.lista", 0))
-            lista_fresca = now - lista_clock <= LISTA_MAX_MIN * 60
-            self.debug["lista_idade_min"] = round((now - lista_clock) / 60, 1) if lista_clock else None
+            # cada lista vale para "PON inteira fora" só se estiver atualizada: uma lista parada
+            # (item sem dado novo) não pode segurar a PON, mesmo que a outra esteja em dia
+            fresh = {k: now - gclock.get(k, 0) <= LISTA_MAX_MIN * 60
+                     for k in ("ixc.cto.em_queda.lista", "ixc.cto.quedas.lista")}
+            lista_clock = max([gclock.get(k, 0) for k, f in fresh.items() if f] or [0])
+            self.debug["lista_idade_min"] = {k: round((now - gclock[k]) / 60, 1) if gclock.get(k) else None
+                                             for k in fresh}
             learned = self.persist.setdefault("cto_pon", {})
-            for entry in parse_lista(em_queda) + parse_lista(lista):
+            entradas = [(e, fresh["ixc.cto.em_queda.lista"]) for e in parse_lista(em_queda)] + \
+                       [(e, fresh["ixc.cto.quedas.lista"]) for e in parse_lista(lista)]
+            for entry, lista_fresca in entradas:
                 if entry["pon"]:
                     # lembra a PON de cada CTO: quando ela volta, sai da lista, mas continua
                     # sendo preciso saber que é da mesma PON (para ver que a PON não está inteira fora)

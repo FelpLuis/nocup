@@ -14,7 +14,7 @@ A tela não tem regra própria para CTO: ela lê no Zabbix **as ações que envi
 | **PON down** | PON **inteira** fora: o script do IXC marca "(PON inteira fora)" (ele lê todas as ONUs da PON na OLT), ou a OLT informa a porta DOWN **e** a PON tem cliente. Algumas CTOs ou ONUs fora na mesma PON não bastam |
 | **PON que volta em parte** | se a lista ainda diz "PON inteira fora" mas outra CTO da mesma PON já tem cliente online, a PON **não** está inteira fora: o card da PON sai e as CTOs ainda caídas viram cards próprios. A tela lembra a PON de cada CTO que passou pela lista (por 30 dias) para conseguir conferir isso |
 | **CTOs que voltam dentro do card da PON** | entram em "Normalizadas" (ex.: "CTOs 964, 1088, 1098 +4"), mesmo que o card da PON continue |
-| **Lista velha** | se a lista do IXC no Zabbix não é atualizada há mais de `LISTA_MAX_MIN` minutos (padrão 20), ela não sustenta "PON inteira fora". A idade aparece em `/api/debug` (`lista_idade_min`) |
+| **Lista velha** | cada lista do IXC (`ixc.cto.em_queda.lista` e `ixc.cto.quedas.lista`) é conferida separadamente: se não é atualizada há mais de `LISTA_MAX_MIN` minutos (padrão 20), ela não sustenta "PON inteira fora". A idade aparece em `/api/debug` (`lista_idade_min`) |
 | **CTO sem ONU fora** | CTO sem cliente, ou com a causa "Nenhuma ONU fora do ar na OLT", não aparece |
 | **CTOs ignoradas** | ERRO, CLIENTES FUSIONADOS e EQUIPAMENTO COM CLIENTE nunca aparecem (`CTO_IGNORAR` no `config.env`) |
 | **OLT e PON da CTO** | vêm da lista "CTOs em queda (lista por PON)" do script do IXC no Zabbix; "C350 CENTRAL" (nome no IXC) = Vila Natal (`OLT_ALIASES`) |
