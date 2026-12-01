@@ -362,7 +362,21 @@ def achar_porta(api, host):
         alvo = [sem_sufixo(IFACE).lower(), sem_sufixo(IFACE).lower().replace("gigabitethernet", "ge", 1)]
         cand = [n for n in ifs if sem_sufixo(n).lower() in alvo]
         if not cand:
-            aviso("A interface %s não apareceu no SNMP nem nos itens do host." % IFACE)
+            aviso("A interface %s não apareceu entre as %d interfaces lidas de %s." % (IFACE, len(ifs), host["name"]))
+            arq = "/root/interfaces-%s.txt" % host["hostid"]
+            try:
+                with open(arq, "w") as f:
+                    f.write("".join("%s\t%s\t%s\n" % (d["idx"], n, d["alias"])
+                                    for n, d in sorted(ifs.items(), key=lambda x: x[0])))
+                info("Lista completa (ifIndex, nome, descrição) em " + arq)
+            except OSError:
+                pass
+            raiz = sem_sufixo(IFACE).split(".")[0].lower()
+            raiz_curta = raiz.replace("gigabitethernet", "ge", 1)
+            parecidas = sorted(n for n in ifs if raiz in n.lower() or raiz_curta in n.lower())
+            if parecidas:
+                info("Parecidas neste host: " + ", ".join(parecidas))
+            info("Se a porta é de outro equipamento, cancele (Enter) e rode de novo escolhendo o outro host.")
             info("Para achar o ifIndex: snmpwalk -v2c -c <comunidade> <ip> 1.3.6.1.2.1.31.1.1.1.1 | grep '%s'"
                  % sem_sufixo(IFACE).split("/")[-1])
             idx = input("ifIndex SNMP de %s (Enter cancela): " % sem_sufixo(IFACE)).strip()
