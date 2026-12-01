@@ -13,7 +13,8 @@ serve para qualquer porta/cliente:
   IFACE="GE0/1/9(10G)" python3 monitorar-porta-isp.py     # nome exato, pula a escolha
 
 O que faz, em ordem:
-  1. entra na API do Zabbix local (127.0.0.1:19090) com um usuário administrador
+  1. entra na API do Zabbix local (127.0.0.1:19090) com o token da API
+     (ZBX_TOKEN=… ou digitado, não aparece na tela) ou com usuário e senha
   2. acha o host (nome contendo HOST, padrão "F1A"; prefere os que têm "BASE")
   3. lista as interfaces que terminam em /PORTA (lidas por SNMP e pelos itens já
      existentes) e você confirma qual é
@@ -557,14 +558,26 @@ def main():
     ok("Zabbix %s em %s" % (v, ZBX_URL))
     if versao(v) < (6, 0):
         falha("Precisa do Zabbix 6.0 ou mais novo.")
-    usuario = input("Usuário administrador do Zabbix [Admin]: ").strip() or "Admin"
-    senha = getpass.getpass("Senha de %s (não aparece na tela): " % usuario)
-    try:
-        api.token = api.call("user.login", {"username": usuario, "password": senha}, auth=False)
-    except ZbxError as e:
-        falha("Não entrou no Zabbix: " + str(e))
-    senha = None
-    ok("Entrou como " + usuario)
+    token = os.environ.get("ZBX_TOKEN", "").strip()
+    if not token:
+        token = getpass.getpass("Token da API do Zabbix (não aparece na tela; Enter para usar usuário e senha): ").strip()
+    sessao = not token
+    if token:
+        api.token = token
+        try:
+            api.call("host.get", {"output": ["hostid"], "limit": 1})
+        except ZbxError as e:
+            falha("O token não foi aceito: " + str(e))
+        ok("Entrou com o token da API")
+    else:
+        usuario = input("Usuário administrador do Zabbix [Admin]: ").strip() or "Admin"
+        senha = getpass.getpass("Senha de %s (não aparece na tela): " % usuario)
+        try:
+            api.token = api.call("user.login", {"username": usuario, "password": senha}, auth=False)
+        except ZbxError as e:
+            falha("Não entrou no Zabbix: " + str(e))
+        senha = None
+        ok("Entrou como " + usuario)
     try:
         host = achar_host(api)
         itf, ifname, d = achar_porta(api, host)
@@ -581,10 +594,11 @@ def main():
     except ZbxError as e:
         falha(str(e))
     finally:
-        try:
-            api.call("user.logout", [])
-        except ZbxError:
-            pass
+        if sessao:      # token de API não se desloga (logout o invalidaria)
+            try:
+                api.call("user.logout", [])
+            except ZbxError:
+                pass
 
 
 if __name__ == "__main__":
