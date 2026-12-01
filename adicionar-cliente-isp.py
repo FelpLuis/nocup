@@ -5,8 +5,11 @@ Põe um cliente ISP no Monitoramento de Links (9443) e na TV /tv-isp.
 
   sudo python3 adicionar-cliente-isp.py
 
-Padrão: UpDown, base 30 de Abril, subinterface GigabitEthernet0/1/9.2028 do
+Padrão: UPDOWN CENTRO, subinterface GigabitEthernet0/1/9.2028 do
 NE8000 F1A PPPOE BASE (tráfego) + a porta física GigabitEthernet0/1/9 (estado e RX/TX).
+
+Com a CCR2004 da base cadastrada no Zabbix (cadastrar-ccr.py), ela entra como outra ponta:
+  OUTRA_HOST="CCR2004 UPDOWN CENTRO" OUTRA_IFACE="sfp-sfpplus1" sudo -E python3 adicionar-cliente-isp.py
 
 Outro cliente:
   ID=fulano NOME="Fulano" LOCAL="..." HOST="NE8000 F1A PPPOE BASE" \
@@ -24,11 +27,15 @@ import time
 
 ARQ = os.environ.get("LINKS_JSON", "/etc/painel-links/links.json")
 ID = os.environ.get("ID", "updown")
-NOME = os.environ.get("NOME", "UpDown")
-LOCAL = os.environ.get("LOCAL", "Base 30 de Abril")
+NOME = os.environ.get("NOME", "UPDOWN CENTRO")
+LOCAL = os.environ.get("LOCAL", "")
 HOST = os.environ.get("HOST", "NE8000 F1A PPPOE BASE")
 IFACE = os.environ.get("IFACE", "GigabitEthernet0/1/9.2028")
 FISICA = os.environ.get("FISICA", "GigabitEthernet0/1/9")   # vazio = sem porta física
+# outra ponta (a CCR2004 da base): host no Zabbix e interface; vazio = sem outra ponta
+OUTRA_HOST = os.environ.get("OUTRA_HOST", "")
+OUTRA_IFACE = os.environ.get("OUTRA_IFACE", "")
+OUTRA_SIGLA = os.environ.get("OUTRA_SIGLA", "CENTRO")
 
 
 def ok(m):    print("\033[32m✔\033[0m " + m)
@@ -66,12 +73,21 @@ def main():
         link["local"] = LOCAL
     if FISICA:
         link["membros"] = [[chave, FISICA]]
+    if OUTRA_HOST and OUTRA_IFACE:
+        ch2 = next((k for k, e in equip.items() if str(e.get("zabbix", "")).strip().upper() == OUTRA_HOST.upper()), None)
+        if not ch2:
+            ch2 = "CCR_" + OUTRA_SIGLA.upper()
+            equip[ch2] = {"zabbix": OUTRA_HOST, "sigla": OUTRA_SIGLA, "nome": OUTRA_HOST}
+            info("Equipamento %s acrescentado como %s." % (OUTRA_HOST, ch2))
+        link["outra_ponta"] = [[ch2, OUTRA_IFACE]]
 
     links = isp.setdefault("links", [])
     for s in secoes:                      # o mesmo id não pode estar em duas seções
         if s is not isp and any(l.get("id") == ID for l in s.get("links", [])):
             falha('Já existe um link "%s" na seção "%s". Use outro ID=.' % (ID, s.get("id")))
     atual = next((i for i, l in enumerate(links) if l.get("id") == ID), None)
+    if atual is not None and "outra_ponta" not in link and links[atual].get("outra_ponta"):
+        link["outra_ponta"] = links[atual]["outra_ponta"]     # rodar de novo não tira a CCR
     if atual is not None:
         if links[atual] == link:
             ok('"%s" já está no Clientes ISP, igual. Nada a fazer.' % NOME)
@@ -96,8 +112,9 @@ def main():
         pass
     os.replace(tmp, ARQ)
     ok("Cópia do links.json anterior: " + copia)
-    ok('"%s" %s no Clientes ISP: tráfego %s %s%s.' % (
-        NOME, acao, chave, IFACE, (" · porta física " + FISICA) if FISICA else ""))
+    ok('"%s" %s no Clientes ISP: tráfego %s %s%s%s.' % (
+        NOME, acao, chave, IFACE, (" · porta física " + FISICA) if FISICA else "",
+        (" · outra ponta %s %s" % (OUTRA_HOST, OUTRA_IFACE)) if link.get("outra_ponta") else ""))
     info("O painel relê o arquivo em até 30 s (9443 e /tv-isp).")
 
 
