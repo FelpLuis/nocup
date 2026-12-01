@@ -10,9 +10,11 @@ Feito para a porta 9 do F1A BASE, que liga a base da UpDown (30 de Abril), mas
 serve para qualquer porta/cliente:
 
   HOST=F1A PORTA=9 NOME="UpDown" DASH="Clientes ISP" python3 monitorar-porta-isp.py
+  IFACE="GigabitEthernet0/1/9.2028" python3 monitorar-porta-isp.py   # nome exato, pula a escolha
 
 O que faz, em ordem:
-  1. entra na API do Zabbix local (127.0.0.1:19090) com um usuário administrador
+  1. entra na API do Zabbix local (127.0.0.1:19090) com o token da API
+     (ZBX_TOKEN=… ou digitado, não aparece na tela) ou com usuário e senha
   2. acha o host (nome contendo HOST, padrão "F1A"; prefere os que têm "BASE")
   3. lista as interfaces que terminam em /PORTA (lidas por SNMP e pelos itens já
      existentes) e você confirma qual é
@@ -47,6 +49,7 @@ IFACE = os.environ.get("IFACE", "")          # nome exato da interface, pula a e
 NOME = os.environ.get("NOME", "")
 DASH = os.environ.get("DASH", "Clientes ISP")
 SIMULAR = os.environ.get("SIMULAR", "") not in ("", "0", "nao", "não")
+ZBX_V = (0, 0)
 
 IF_NAME = "1.3.6.1.2.1.31.1.1.1.1"
 IF_ALIAS = "1.3.6.1.2.1.31.1.1.1.18"
@@ -90,8 +93,16 @@ TIPO_DA_CHAVE = [
     ("discIn", r"^net\.if\.in\.discards\["),
     ("discOut", r"^net\.if\.out\.discards\["),
 ]
-RX_IFACE = re.compile(r"((?:\d+GE|XGigabitEthernet|GigabitEthernet|MultiGE|25GE|40GE|Eth-Trunk|Ethernet|xgei|gei|smartgroup)"
-                      r"[\d/.:-]*\d)", re.I)
+RX_IFACE = re.compile(r"((?:\d+GE|XGigabitEthernet|GigabitEthernet|MultiGE|GE|Eth-Trunk|Ethernet|xgei|gei|smartgroup)"
+                      r"[\d/.:-]*\d(?:\(\d+G\))?)", re.I)
+# nome da interface num item: "Interface GE0/1/9(10G)(descrição): Bits received"
+# o "(10G)" da Huawei faz parte do nome (ifName); a descrição vem depois, entre parênteses
+RX_NOME_ITEM = re.compile(r"^Interface\s+([^\s(:]+(?:\(\d+G\))?)(?:\((.*)\))?:\s")
+
+
+def sem_sufixo(n):
+    """GE0/1/9.2028(10G) -> GE0/1/9.2028 (para achar a porta pelo número)"""
+    return re.sub(r"\(\d+G\)$", "", n.strip())
 
 
 def ok(m):    print("\033[32m✔\033[0m " + m, flush=True)
@@ -234,6 +245,65 @@ def resolver_macro(api, host, texto):
     return None
 
 
+def tabela_de_interfaces(texto):
+    nomes = tabela(texto, IF_NAME)
+    alias = tabela(texto, IF_ALIAS)
+    oper = tabela(texto, IF_OPER)
+    return {n: {"idx": idx, "alias": alias.get(idx, ""), "up": oper.get(idx, "")} for idx, n in nomes.items()}
+
+
+def interfaces_pelo_zabbix(api, host, itf):
+    """Lê ifName/ifAlias/ifOperStatus pelo próprio Zabbix (que conhece a comunidade, mesmo secreta):
+    item temporário walk[], coleta na hora, lê e apaga."""
+    if ZBX_V < (6, 4):
+        return {}
+    chave = "nocup.interfaces.walk"
+    info("Pedindo ao Zabbix a lista de interfaces de %s (item temporário, apagado em seguida)…" % host["name"])
+    velho = api.call("item.get", {"output": ["itemid"], "hostids": host["hostid"], "filter": {"key_": chave}})
+    if velho:
+        api.call("item.delete", [velho[0]["itemid"]])
+    itemid = api.call("item.create", {
+        "hostid": host["hostid"], "interfaceid": itf["interfaceid"], "name": "nocup: leitura temporária das interfaces",
+        "key_": chave, "type": 20, "snmp_oid": "walk[%s,%s,%s]" % (IF_NAME, IF_ALIAS, IF_OPER),
+        "value_type": 4, "delay": "1h", "history": "1d", "trends": "0"})["itemids"][0]
+    try:
+        inicio, pediu, texto = time.time(), 0, ""
+        while time.time() - inicio < 240:
+            if time.time() - pediu > 30:      # o servidor só conhece o item novo após recarregar a configuração
+                try:
+                    api.call("task.create", [{"type": 6, "request": {"itemid": itemid}}])
+                except ZbxError:
+                    pass
+                pediu = time.time()
+            time.sleep(5)
+            it = api.call("item.get", {"output": ["lastvalue", "lastclock", "state", "error"], "itemids": [itemid]})
+            if it and str(it[0].get("lastclock", "0")) != "0" and it[0].get("lastvalue"):
+                texto = it[0]["lastvalue"]
+                break
+            if it and str(it[0].get("state")) == "1" and it[0].get("error"):
+                aviso("O Zabbix não conseguiu ler: " + it[0]["error"])
+                break
+            sys.stdout.write("."); sys.stdout.flush()
+        print()
+        if not texto:
+            aviso("O Zabbix não trouxe a lista a tempo.")
+            return {}
+        # lastvalue pode vir cortado; se faltar a porta, busca o histórico completo
+        hist = api.call("history.get", {"output": "extend", "history": 4, "itemids": [itemid],
+                                        "sortfield": "clock", "sortorder": "DESC", "limit": 1})
+        if hist and len(hist[0].get("value", "")) > len(texto):
+            texto = hist[0]["value"]
+        ifs = tabela_de_interfaces(texto)
+        if ifs:
+            ok("O Zabbix leu %d interfaces do equipamento." % len(ifs))
+        return ifs
+    finally:
+        try:
+            api.call("item.delete", [itemid])
+        except ZbxError:
+            aviso("Não consegui apagar o item temporário \"%s\"; apague à mão." % chave)
+
+
 def interfaces_por_snmp(api, host):
     snmps = [i for i in host.get("interfaces", []) if str(i.get("type")) == "2"]
     if not snmps:
@@ -243,27 +313,30 @@ def interfaces_por_snmp(api, host):
     det = itf.get("details") or {}
     ver = str(det.get("version", "2"))
     ip = itf["ip"] if str(itf.get("useip")) == "1" else itf["dns"]
-    if ver == "3":
-        aviso("SNMPv3 no host; vou usar só os itens que já existem para achar a porta.")
-        return itf, {}
-    if not (shutil.which("snmpbulkwalk") or shutil.which("snmpwalk")):
-        aviso("Sem o pacote snmp neste servidor (apt install -y snmp); vou usar só os itens que já existem.")
-        return itf, {}
-    com = resolver_macro(api, host, det.get("community", ""))
+    porta = resolver_macro(api, host, str(itf.get("port") or "161")) or "161"
+    com = resolver_macro(api, host, det.get("community", "")) if ver != "3" else None
+    tem_snmp = bool(shutil.which("snmpbulkwalk") or shutil.which("snmpwalk"))
+    if com and tem_snmp:
+        info("Lendo as interfaces de %s:%s por SNMP…" % (ip, porta))
+        texto = "\n".join(snmpwalk(com, ver, ip, porta, o) for o in (IF_NAME, IF_ALIAS, IF_OPER))
+        ifs = tabela_de_interfaces(texto)
+        if ifs:
+            return itf, ifs
+        aviso("O equipamento não respondeu por SNMP com a comunidade do Zabbix.")
+    # comunidade secreta, SNMPv3 ou sem o pacote snmp: o Zabbix lê por nós
+    ifs = interfaces_pelo_zabbix(api, host, itf)
+    if ifs or ver == "3" or not tem_snmp:
+        return itf, ifs
     for tentativa in range(3):
+        com = getpass.getpass("Comunidade SNMP de %s (%s:%s; não aparece na tela, Enter pula): "
+                              % (host["name"], ip, porta)).strip()
         if not com:
-            com = getpass.getpass("Comunidade SNMP de %s (%s; não aparece na tela, Enter pula): " % (host["name"], ip)).strip()
-            if not com:
-                return itf, {}
-        info("Lendo as interfaces de %s por SNMP…" % ip)
-        nomes = tabela(snmpwalk(com, ver, ip, itf.get("port", "161"), IF_NAME), IF_NAME)
-        if nomes:
-            alias = tabela(snmpwalk(com, ver, ip, itf.get("port", "161"), IF_ALIAS), IF_ALIAS)
-            oper = tabela(snmpwalk(com, ver, ip, itf.get("port", "161"), IF_OPER), IF_OPER)
-            return itf, {n: {"idx": idx, "alias": alias.get(idx, ""), "up": oper.get(idx, "")}
-                         for idx, n in nomes.items()}
+            return itf, {}
+        info("Lendo as interfaces de %s:%s por SNMP…" % (ip, porta))
+        ifs = tabela_de_interfaces("\n".join(snmpwalk(com, ver, ip, porta, o) for o in (IF_NAME, IF_ALIAS, IF_OPER)))
+        if ifs:
+            return itf, ifs
         aviso("O equipamento não respondeu por SNMP com essa comunidade.")
-        com = None
     return itf, {}
 
 
@@ -271,7 +344,7 @@ def interfaces_pelos_itens(api, host):
     out = {}
     for it in api.call("item.get", {"output": ["name", "key_"], "hostids": host["hostid"],
                                     "search": {"key_": "net.if."}}) or []:
-        m = re.match(r"^Interface\s+(.+?)(?:\((.*)\))?:\s", it["name"])
+        m = RX_NOME_ITEM.match(it["name"])
         k = re.search(r"\[[A-Za-z]+\.(\d+)\]$", it["key_"])
         if m and k:
             out.setdefault(m.group(1).strip(), {"idx": k.group(1), "alias": (m.group(2) or "").strip(), "up": ""})
@@ -285,15 +358,39 @@ def achar_porta(api, host):
     ifs = interfaces_pelos_itens(api, host)
     ifs.update(por_snmp)       # o SNMP manda: índice atual de verdade
     if IFACE:
-        if IFACE not in ifs:
-            falha("Interface %s não encontrada no host." % IFACE)
-        cand = [IFACE]
+        # aceita como o "display interface brief" mostra: GigabitEthernet0/1/9.2028(10G) ou GE0/1/9.2028(10G)
+        alvo = [sem_sufixo(IFACE).lower(), sem_sufixo(IFACE).lower().replace("gigabitethernet", "ge", 1)]
+        cand = [n for n in ifs if sem_sufixo(n).lower() in alvo]
+        if not cand:
+            aviso("A interface %s não apareceu entre as %d interfaces lidas de %s." % (IFACE, len(ifs), host["name"]))
+            arq = "/root/interfaces-%s.txt" % host["hostid"]
+            try:
+                with open(arq, "w") as f:
+                    f.write("".join("%s\t%s\t%s\n" % (d["idx"], n, d["alias"])
+                                    for n, d in sorted(ifs.items(), key=lambda x: x[0])))
+                info("Lista completa (ifIndex, nome, descrição) em " + arq)
+            except OSError:
+                pass
+            raiz = sem_sufixo(IFACE).split(".")[0].lower()
+            raiz_curta = raiz.replace("gigabitethernet", "ge", 1)
+            parecidas = sorted(n for n in ifs if raiz in n.lower() or raiz_curta in n.lower())
+            if parecidas:
+                info("Parecidas neste host: " + ", ".join(parecidas))
+            info("Se a porta é de outro equipamento, cancele (Enter) e rode de novo escolhendo o outro host.")
+            info("Para achar o ifIndex: snmpwalk -v2c -c <comunidade> <ip> 1.3.6.1.2.1.31.1.1.1.1 | grep '%s'"
+                 % sem_sufixo(IFACE).split("/")[-1])
+            idx = input("ifIndex SNMP de %s (Enter cancela): " % sem_sufixo(IFACE)).strip()
+            if not idx.isdigit():
+                falha("Sem o ifIndex não dá para criar os itens.")
+            ifs[sem_sufixo(IFACE)] = {"idx": idx, "alias": "", "up": ""}
+            cand = [sem_sufixo(IFACE)]
     else:
-        cand = sorted(n for n in ifs if re.search(r"(^|[/:\D])%s$" % re.escape(PORTA), n)
+        # porta 9 e as subinterfaces dela (…0/1/9, …0/1/9.2028)
+        cand = sorted(n for n in ifs if re.search(r"(^|[/:\D])%s(\.\d+)?$" % re.escape(PORTA), sem_sufixo(n))
                       and not re.match(r"^(Vlanif|LoopBack|NULL|InLoopBack|Virtual|Tunnel)", n, re.I))
     if not cand:
         aviso("Nenhuma interface terminando em %s foi encontrada." % PORTA)
-        nome = input("Nome exato da interface (ex. GigabitEthernet0/1/9): ").strip()
+        nome = input("Nome exato da interface (ex. GigabitEthernet0/1/9.2028): ").strip()
         idx = ifs.get(nome, {}).get("idx") or input("ifIndex SNMP dela: ").strip()
         if not nome or not idx.isdigit():
             falha("Sem interface, nada a fazer.")
@@ -400,7 +497,7 @@ def copiar_widgets(api, modelos, host, ifname, ids, nomes, graphid, nome_card, r
                                       if hostids else [])]
     ifs_orig = set()
     for it in orig.values():
-        m = re.match(r"^Interface\s+(.+?)(?:\(|:)", it["name"])
+        m = RX_NOME_ITEM.match(it["name"])
         if m:
             ifs_orig.add(m.group(1).strip())
     nome_modelo = modelos[0].get("name") or ""
@@ -539,23 +636,37 @@ def card_na_dashboard(api, v7, host, ifname, ids, nomes, graphid, nome_card):
 def main():
     print("\nPorta de cliente no Zabbix da UpDown + card na dashboard %s\n" % DASH)
     if SIMULAR:
-        aviso("Modo SIMULAR: nada será gravado no Zabbix.")
+        aviso("Modo SIMULAR: nada será gravado no Zabbix (só o item temporário que lê as interfaces, apagado em seguida).")
     api = Api(ZBX_URL)
     try:
         v = api.call("apiinfo.version", auth=False)
     except ZbxError as e:
         falha("A API do Zabbix não respondeu em %s (%s). Rode com ZBX_URL=http://…/api_jsonrpc.php" % (ZBX_URL, e))
     ok("Zabbix %s em %s" % (v, ZBX_URL))
+    global ZBX_V
+    ZBX_V = versao(v)
     if versao(v) < (6, 0):
         falha("Precisa do Zabbix 6.0 ou mais novo.")
-    usuario = input("Usuário administrador do Zabbix [Admin]: ").strip() or "Admin"
-    senha = getpass.getpass("Senha de %s (não aparece na tela): " % usuario)
-    try:
-        api.token = api.call("user.login", {"username": usuario, "password": senha}, auth=False)
-    except ZbxError as e:
-        falha("Não entrou no Zabbix: " + str(e))
-    senha = None
-    ok("Entrou como " + usuario)
+    token = os.environ.get("ZBX_TOKEN", "").strip()
+    if not token:
+        token = getpass.getpass("Token da API do Zabbix (não aparece na tela; Enter para usar usuário e senha): ").strip()
+    sessao = not token
+    if token:
+        api.token = token
+        try:
+            api.call("host.get", {"output": ["hostid"], "limit": 1})
+        except ZbxError as e:
+            falha("O token não foi aceito: " + str(e))
+        ok("Entrou com o token da API")
+    else:
+        usuario = input("Usuário administrador do Zabbix [Admin]: ").strip() or "Admin"
+        senha = getpass.getpass("Senha de %s (não aparece na tela): " % usuario)
+        try:
+            api.token = api.call("user.login", {"username": usuario, "password": senha}, auth=False)
+        except ZbxError as e:
+            falha("Não entrou no Zabbix: " + str(e))
+        senha = None
+        ok("Entrou como " + usuario)
     try:
         host = achar_host(api)
         itf, ifname, d = achar_porta(api, host)
@@ -568,14 +679,15 @@ def main():
         ok("Pronto. Os primeiros números aparecem em 1–2 minutos (o tráfego precisa de duas coletas).")
         info("Para o card também no Monitoramento de Links, acrescente em /etc/painel-links/links.json, "
              "seção \"isp\": {\"id\": \"%s\", \"nome\": \"%s\", \"trafego\": [[\"<EQUIPAMENTO>\", \"%s\"]]}"
-             % (re.sub(r"[^a-z0-9]+", "-", nome_card.lower()).strip("-"), nome_card, ifname))
+             % (re.sub(r"[^a-z0-9]+", "-", nome_card.lower()).strip("-"), nome_card, sem_sufixo(ifname)))
     except ZbxError as e:
         falha(str(e))
     finally:
-        try:
-            api.call("user.logout", [])
-        except ZbxError:
-            pass
+        if sessao:      # token de API não se desloga (logout o invalidaria)
+            try:
+                api.call("user.logout", [])
+            except ZbxError:
+                pass
 
 
 if __name__ == "__main__":
