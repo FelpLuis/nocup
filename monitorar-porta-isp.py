@@ -10,6 +10,7 @@ Feito para a porta 9 do F1A BASE, que liga a base da UpDown (30 de Abril), mas
 serve para qualquer porta/cliente:
 
   HOST=F1A PORTA=9 NOME="UpDown" DASH="Clientes ISP" python3 monitorar-porta-isp.py
+  IFACE="GE0/1/9(10G)" python3 monitorar-porta-isp.py     # nome exato, pula a escolha
 
 O que faz, em ordem:
   1. entra na API do Zabbix local (127.0.0.1:19090) com um usuário administrador
@@ -90,8 +91,16 @@ TIPO_DA_CHAVE = [
     ("discIn", r"^net\.if\.in\.discards\["),
     ("discOut", r"^net\.if\.out\.discards\["),
 ]
-RX_IFACE = re.compile(r"((?:\d+GE|XGigabitEthernet|GigabitEthernet|MultiGE|25GE|40GE|Eth-Trunk|Ethernet|xgei|gei|smartgroup)"
-                      r"[\d/.:-]*\d)", re.I)
+RX_IFACE = re.compile(r"((?:\d+GE|XGigabitEthernet|GigabitEthernet|MultiGE|GE|Eth-Trunk|Ethernet|xgei|gei|smartgroup)"
+                      r"[\d/.:-]*\d(?:\(\d+G\))?)", re.I)
+# nome da interface num item: "Interface GE0/1/9(10G)(descrição): Bits received"
+# o "(10G)" da Huawei faz parte do nome (ifName); a descrição vem depois, entre parênteses
+RX_NOME_ITEM = re.compile(r"^Interface\s+([^\s(:]+(?:\(\d+G\))?)(?:\((.*)\))?:\s")
+
+
+def sem_sufixo(n):
+    """GE0/1/9(10G) -> GE0/1/9 (para achar a porta pelo número)"""
+    return re.sub(r"\(\d+G\)$", "", n)
 
 
 def ok(m):    print("\033[32m✔\033[0m " + m, flush=True)
@@ -271,7 +280,7 @@ def interfaces_pelos_itens(api, host):
     out = {}
     for it in api.call("item.get", {"output": ["name", "key_"], "hostids": host["hostid"],
                                     "search": {"key_": "net.if."}}) or []:
-        m = re.match(r"^Interface\s+(.+?)(?:\((.*)\))?:\s", it["name"])
+        m = RX_NOME_ITEM.match(it["name"])
         k = re.search(r"\[[A-Za-z]+\.(\d+)\]$", it["key_"])
         if m and k:
             out.setdefault(m.group(1).strip(), {"idx": k.group(1), "alias": (m.group(2) or "").strip(), "up": ""})
@@ -289,7 +298,7 @@ def achar_porta(api, host):
             falha("Interface %s não encontrada no host." % IFACE)
         cand = [IFACE]
     else:
-        cand = sorted(n for n in ifs if re.search(r"(^|[/:\D])%s$" % re.escape(PORTA), n)
+        cand = sorted(n for n in ifs if re.search(r"(^|[/:\D])%s$" % re.escape(PORTA), sem_sufixo(n))
                       and not re.match(r"^(Vlanif|LoopBack|NULL|InLoopBack|Virtual|Tunnel)", n, re.I))
     if not cand:
         aviso("Nenhuma interface terminando em %s foi encontrada." % PORTA)
@@ -400,7 +409,7 @@ def copiar_widgets(api, modelos, host, ifname, ids, nomes, graphid, nome_card, r
                                       if hostids else [])]
     ifs_orig = set()
     for it in orig.values():
-        m = re.match(r"^Interface\s+(.+?)(?:\(|:)", it["name"])
+        m = RX_NOME_ITEM.match(it["name"])
         if m:
             ifs_orig.add(m.group(1).strip())
     nome_modelo = modelos[0].get("name") or ""
@@ -568,7 +577,7 @@ def main():
         ok("Pronto. Os primeiros números aparecem em 1–2 minutos (o tráfego precisa de duas coletas).")
         info("Para o card também no Monitoramento de Links, acrescente em /etc/painel-links/links.json, "
              "seção \"isp\": {\"id\": \"%s\", \"nome\": \"%s\", \"trafego\": [[\"<EQUIPAMENTO>\", \"%s\"]]}"
-             % (re.sub(r"[^a-z0-9]+", "-", nome_card.lower()).strip("-"), nome_card, ifname))
+             % (re.sub(r"[^a-z0-9]+", "-", nome_card.lower()).strip("-"), nome_card, sem_sufixo(ifname)))
     except ZbxError as e:
         falha(str(e))
     finally:
