@@ -35,3 +35,15 @@ e desfaz sozinho se algo falhar. `sudo bash vincular-portal.sh --desfazer` volta
 | Documentação | `documentacao` (quem edita continua sendo o `EDITORES` do config.env; vazio = todos) |
 
 Rodou de novo algum `instalar-*.sh` (eles reescrevem o nginx)? Rode o `vincular-portal.sh` depois. (O `instalar-pon.sh` já mantém o login do portal sozinho quando o painel PON estava vinculado.)
+
+## Porta de cliente no Zabbix + card na dashboard "Clientes ISP"
+
+No UPT-UBUNTU02, como root:
+
+```bash
+python3 monitorar-porta-isp.py
+```
+
+Padrão: porta 9 do F1A BASE (base da UpDown), card "UpDown" na dashboard "Clientes ISP".
+Para outra porta/cliente: `HOST=F1A PORTA=9 NOME="UpDown" DASH="Clientes ISP" python3 monitorar-porta-isp.py`.
+Só testar, sem gravar: `SIMULAR=1 python3 monitorar-porta-isp.py`.
