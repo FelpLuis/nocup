@@ -87,6 +87,9 @@ RECOVERED_KEEP = env("RECOVERED_KEEP", "180", int)
 # Quantas coletas seguidas a CTO precisa estar com 0 sessões para virar alerta.
 CONFIRM_POLLS = env("CONFIRM_POLLS", "1", int)
 MASSIVE_MIN = env("MASSIVE_MIN", "5", int)
+# Idade máxima (min) da lista do IXC para valer "PON inteira fora": lista mais velha que isso
+# (script parado ou com erro no Zabbix) não segura card de PON na tela.
+LISTA_MAX_MIN = env("LISTA_MAX_MIN", "20", int)
 # "CTOs" do IXC que não são caixa de verdade: ficam fora da tela (lista separada por vírgula)
 CTO_IGNORAR = env("CTO_IGNORAR", "ERRO,CLIENTES FUSIONADOS,EQUIPAMENTO COM CLIENTE")
 # Mesmo critério do WhatsApp: só entra o que as ações desta mídia enviariam
@@ -313,15 +316,15 @@ def tipo_queda(*texts):
     seen = []
     for t in texts:
         for seg in map(_norm_txt, re.split(r"[·\n;|]+", str(t or ""))):
+            ks = []
             if re.search(r"ENERGIA|DYING|GASP|POWER", seg):
-                k = "energia"
-            elif re.search(r"FIBRA|ROMPIMENTO|\bLOS\b|\bLOSI\b|\bLOFI\b", seg):
-                k = "fibra"
-            else:
-                continue
-            seen.append(k)
+                ks.append("energia")
+            if re.search(r"FIBRA|ROMPIMENTO|\bLOS\b|\bLOSI\b|\bLOFI\b", seg):
+                ks.append("fibra")   # "Rompimento de fibra + queda de energia": conta as duas
             n = [int(x) for x in re.findall(r"(\d+)\s*ONU", seg)]
-            tot[k] += sum(n) if n else 1
+            for k in ks:
+                seen.append(k)
+                tot[k] += sum(n) if n else 1
     if not seen:
         return None
     return "energia" if tot["energia"] > tot["fibra"] else "fibra"
@@ -517,7 +520,7 @@ class Engine:
         self.lock = threading.Lock()
         self.state = {"updated": None, "ok": False, "error": "Aguardando primeira coleta…",
                       "summary": {}, "alerts": [], "recovered": [], "olts": []}
-        self.persist = {"first_seen": {}, "down_streak": {}, "recovered": []}
+        self.persist = {"first_seen": {}, "down_streak": {}, "recovered": [], "cto_pon": {}}
         self.ids = {}
         self.wpp, self.wpp_t = None, 0
         self.debug = {}
@@ -606,6 +609,7 @@ class Engine:
     def collect(self):
         IXC_CTOS.refresh()
         ids = self.resolve_ids()
+        self.debug.pop("pon_inteira_ignorada", None)
         z = self.zbx
         now = int(time.time())
 
@@ -614,6 +618,7 @@ class Engine:
         global_items = {}
         cto_map = {}
         pon_inteira = set()   # (olt, pon) que o script do IXC marcou como "PON inteira fora"
+        lista_clock = 0       # quando a lista do IXC foi atualizada no Zabbix
         pon_causa = {}        # (olt, pon) -> causa da lista do IXC ("Queda de energia", "Rompimento de fibra")
         cto_causa_lista = {}  # cto -> causa da lista do IXC
         problems = []
@@ -639,8 +644,10 @@ class Engine:
                 "hostids": ids["cto_host"], "output": ["key_", "name", "lastvalue", "lastclock", "value_type"],
                 "search": {"key_": "ixc."}, "monitored": True,
             })
+            gclock = {}
             for it in gitems:
                 global_items[it["key_"]] = it["lastvalue"]
+                gclock[it["key_"]] = to_int(it.get("lastclock"), 0) or 0
                 if it["value_type"] == "4" and it["lastvalue"][:1] in "[{":
                     try:
                         find_cto_pon_pairs(json.loads(it["lastvalue"]), cto_map)
@@ -648,9 +655,18 @@ class Engine:
                         pass
             lista = global_items.get("ixc.cto.quedas.lista", "") or ""
             em_queda = global_items.get("ixc.cto.em_queda.lista", "") or ""
+            lista_clock = max(gclock.get("ixc.cto.quedas.lista", 0), gclock.get("ixc.cto.em_queda.lista", 0))
+            lista_fresca = now - lista_clock <= LISTA_MAX_MIN * 60
+            self.debug["lista_idade_min"] = round((now - lista_clock) / 60, 1) if lista_clock else None
+            learned = self.persist.setdefault("cto_pon", {})
             for entry in parse_lista(em_queda) + parse_lista(lista):
                 if entry["pon"]:
-                    if entry["inteira"]:
+                    # lembra a PON de cada CTO: quando ela volta, sai da lista, mas continua
+                    # sendo preciso saber que é da mesma PON (para ver que a PON não está inteira fora)
+                    for c in entry["ctos"]:
+                        if not cto_ignored(c):
+                            learned[c] = {"olt": entry["olt"], "pon": entry["pon"], "t": now}
+                    if entry["inteira"] and lista_fresca:
                         pon_inteira.add((entry["olt"], entry["pon"]))
                     if entry["causa"]:
                         pon_causa.setdefault((entry["olt"], entry["pon"]), entry["causa"])
@@ -659,6 +675,10 @@ class Engine:
                     for c in entry["ctos"]:
                         if not cto_ignored(c):
                             cto_map.setdefault(c, {"pon": entry["pon"], "olt": entry["olt"]})
+            for c in [c for c, v in learned.items() if now - v.get("t", 0) > 30 * 86400]:
+                learned.pop(c, None)
+            for c, v in learned.items():
+                cto_map.setdefault(c, {"pon": v["pon"], "olt": v["olt"]})
             self.debug["lista"] = lista[:3000]
             self.debug["em_queda"] = em_queda[:3000]
             self.debug["itens_ixc"] = {k: (v[:1500] if isinstance(v, str) else v) for k, v in global_items.items()}
@@ -847,7 +867,16 @@ class Engine:
             has_clients = cli_pon > 0 or info["onus"] > 0
             reasons = []
             if (o, p) in pon_inteira:
-                reasons.append("Todas as ONUs da PON fora (leitura da OLT)")
+                # A lista diz "PON inteira fora", mas se outra CTO da mesma PON já tem cliente
+                # online (leitura igual ou mais nova que a lista), a PON não está inteira fora:
+                # as CTOs ainda caídas viram cards próprios.
+                vivas = sorted(x for x in set(ctos_by_pon.get((o, p), [])) | set(ctos_by_pon.get((None, p), []))
+                               if (to_int(ctos.get(x, {}).get("sessoes"), 0) or 0) > 0
+                               and ctos.get(x, {}).get("clock", 0) >= lista_clock - 120)
+                if vivas:
+                    self.debug.setdefault("pon_inteira_ignorada", {})[f"{o}:{p}"] = vivas[:20]
+                else:
+                    reasons.append("Todas as ONUs da PON fora (leitura da OLT)")
             if info["oper"] in (2, 7) and has_clients:
                 reasons.append("Porta PON DOWN na OLT")
             # (Não usamos "todas as CTOs conhecidas da PON fora": a lista do IXC só traz as CTOs
@@ -882,10 +911,25 @@ class Engine:
         # 5) Normalizadas (saíram do painel) --------------------------------
         prev = {a["id"]: a for a in self.state.get("alerts", [])}
         rec = [r for r in self.persist.get("recovered", []) if now - r["until"] < RECOVERED_KEEP]
+        still_down = set()
+        for a in alerts.values():
+            if a.get("cto"):
+                still_down.add(a["cto"])
+            still_down.update(a.get("ctos") or [])
         for aid, a in prev.items():
             if aid not in alerts:
                 rec.insert(0, {**a, "until": now})
                 fs.pop(aid, None)
+            if a["kind"] == "pon" and a.get("ctos"):
+                # CTOs que estavam no card da PON e voltaram: sem isso elas sumiam do card
+                # sem aparecer em "Normalizadas" (o card da PON continua por causa de outra CTO).
+                voltaram = [x for x in a["ctos"] if x not in still_down]
+                if voltaram and len(voltaram) < len(a["ctos"]):
+                    nomes = ", ".join(voltaram[:4]) + (f" +{len(voltaram) - 4}" if len(voltaram) > 4 else "")
+                    rec.insert(0, {"id": f"ctos:{a['olt']}:{a['pon']}:{now}", "kind": "cto",
+                                   "title": ("CTOs " if len(voltaram) > 1 else "CTO ") + nomes,
+                                   "olt": a.get("olt"), "olt_name": a.get("olt_name"), "pon": a.get("pon"),
+                                   "ctos": voltaram, "since": a["since"], "until": now})
         for aid in list(fs):
             if aid not in alerts:
                 fs.pop(aid, None)
@@ -1242,6 +1286,8 @@ class Handler(SimpleHTTPRequestHandler):
                      "problemas_no_criterio": ENGINE.debug.get("problemas_no_criterio"),
                      "lista_queda_massiva": ENGINE.debug.get("lista"),
                      "lista_em_queda": ENGINE.debug.get("em_queda"),
+                     "lista_idade_min": ENGINE.debug.get("lista_idade_min"),
+                     "pon_inteira_ignorada": ENGINE.debug.get("pon_inteira_ignorada"),
                      "ixc_caixas": {"token": bool(IXC_TOKEN), "erro": IXC_CTOS.err,
                                     "com_endereco": len(IXC_CTOS.addr), "campos": IXC_CTOS.keys,
                                     "exemplo": dict(list(IXC_CTOS.addr.items())[:5])},
