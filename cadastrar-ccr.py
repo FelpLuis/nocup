@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Cadastra a MikroTik CCR2004 da UPDOWN CENTRO no Zabbix (a outra ponta do link
+Cadastra a MikroTik CCR2004 da UPDOWN CENTRO (BASE 9 DE ABRIL) no Zabbix (a outra ponta do link
 que sai da GigabitEthernet0/1/9.2028 do NE8000 F1A PPPOE BASE).
 
   python3 cadastrar-ccr.py

@@ -5,7 +5,7 @@ Põe um cliente ISP no Monitoramento de Links (9443) e na TV /tv-isp.
 
   sudo python3 adicionar-cliente-isp.py
 
-Padrão: UPDOWN CENTRO, subinterface GigabitEthernet0/1/9.2028 do
+Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), subinterface GigabitEthernet0/1/9.2028 do
 NE8000 F1A PPPOE BASE (tráfego) + a porta física GigabitEthernet0/1/9 (estado e RX/TX).
 
 Com a CCR2004 da base cadastrada no Zabbix (cadastrar-ccr.py), ela entra como outra ponta:
@@ -28,7 +28,7 @@ import time
 ARQ = os.environ.get("LINKS_JSON", "/etc/painel-links/links.json")
 ID = os.environ.get("ID", "updown")
 NOME = os.environ.get("NOME", "UPDOWN CENTRO")
-LOCAL = os.environ.get("LOCAL", "")
+LOCAL = os.environ.get("LOCAL", "BASE 9 DE ABRIL")
 HOST = os.environ.get("HOST", "NE8000 F1A PPPOE BASE")
 IFACE = os.environ.get("IFACE", "GigabitEthernet0/1/9.2028")
 FISICA = os.environ.get("FISICA", "GigabitEthernet0/1/9")   # vazio = sem porta física
@@ -114,7 +114,7 @@ def main():
     ok("Cópia do links.json anterior: " + copia)
     ok('"%s" %s no Clientes ISP: tráfego %s %s%s%s.' % (
         NOME, acao, chave, IFACE, (" · porta física " + FISICA) if FISICA else "",
-        (" · outra ponta %s %s" % (OUTRA_HOST, OUTRA_IFACE)) if link.get("outra_ponta") else ""))
+        (" · outra ponta %s %s" % tuple(link["outra_ponta"][0][:2])) if link.get("outra_ponta") else ""))
     info("O painel relê o arquivo em até 30 s (9443 e /tv-isp).")
 
 
