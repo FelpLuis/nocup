@@ -34,7 +34,7 @@ _spec.loader.exec_module(b)
 ok, info, aviso, falha, pergunta, escolher = b.ok, b.info, b.aviso, b.falha, b.pergunta, b.escolher
 ZbxError = b.ZbxError
 
-CCR_IP = os.environ.get("CCR_IP", "190.111.108.142")
+CCR_IP = os.environ.get("CCR_IP", "190.111.108.146")
 CCR_PORTA = os.environ.get("CCR_PORTA", "161")
 CCR_NOME = os.environ.get("CCR_NOME", "CCR2004 UPDOWN CENTRO")
 CCR_GRUPO = os.environ.get("CCR_GRUPO", "UpDown Bases")
