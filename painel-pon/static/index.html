@@ -77,6 +77,8 @@
   #alerts.c2{grid-template-columns:1fr 1fr}
   #alerts.c3{grid-template-columns:1fr 1fr 1fr}
   #alerts.c3.two{grid-template-columns:1fr 1fr}
+  #alerts.c3.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #alerts.c3.c5{grid-template-columns:repeat(5,minmax(0,1fr))}
   .alert{position:relative;display:grid;grid-template-columns:auto 1fr auto;gap:calc(1.6*var(--u));align-items:center;
     background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.06);border-radius:calc(1*var(--u));
     padding:calc(1.2*var(--u)) calc(1.6*var(--u)) calc(1.2*var(--u)) calc(2*var(--u));overflow:hidden;
@@ -381,18 +383,29 @@
       </div>`;
   }
 
+  // Agrupa por PON (OLT + PON em ordem numérica); alertas sem PON vão pro fim.
+  // Dentro da mesma PON: PON down > CTO down > parcial, depois o mais antigo.
+  const KORD = { pon: 0, cto: 1, parcial: 2 };
+  function ponKey(p) { return String(p || '').split('/').map(x => String(+x || 0).padStart(4, '0')).join('/'); }
+  function sortByPon(list) {
+    return [...list].sort((a, b) =>
+      (!a.pon - !b.pon) ||
+      String(a.olt_name || a.olt || '').localeCompare(String(b.olt_name || b.olt || '')) ||
+      ponKey(a.pon).localeCompare(ponKey(b.pon)) ||
+      (KORD[a.kind] ?? 9) - (KORD[b.kind] ?? 9) ||
+      (a.since || 0) - (b.since || 0));
+  }
+
   function renderAlerts(list) {
     const box = $('#alerts');
+    list = sortByPon(list);
     const n = list.length;
-    const tall = innerWidth / innerHeight < 1.3;
-    box.className = tall ? (n > 12 ? 'c3' : n > 4 ? 'c3 two' : n > 2 ? 'c2' : '') : (n > 12 ? 'c3' : n > 4 ? 'c3 two' : n > 3 ? 'c2' : '');
-    const max = tall ? (n > 12 ? 24 : n > 4 ? 16 : n > 2 ? 4 : 2) : (n > 12 ? 24 : n > 4 ? 16 : n > 3 ? 4 : 3);
-    const shown = list.slice(0, max);
+    const shown = list;   // todos: o fitAlerts diminui os cards até caberem
     const ids = new Set(shown.map(a => a.id));
     // remove os que saíram (com animação)
     box.querySelectorAll('.alert').forEach(el => {
       if (!ids.has(el.dataset.id) && !el.classList.contains('leaving')) {
-        el.classList.add('leaving'); setTimeout(() => el.remove(), 700);
+        el.classList.add('leaving'); setTimeout(() => { el.remove(); fitAlerts(); }, 700);
       }
     });
     box.querySelector('.more')?.remove();
@@ -418,32 +431,62 @@
       prev = el;
     });
     lastN = n;
-    requestAnimationFrame(fitAlerts);
     $('#allok').classList.toggle('show', n === 0);
     box.style.display = n ? '' : 'none';
+    fitAlerts();
     const ac = $('#acount'); ac.textContent = n; ac.classList.toggle('zero', n === 0);
   }
 
-  // esconde os cards que não cabem na tela e mostra "+N"
+  // Layouts possíveis (1 a 4 colunas). Para cada um acha a maior escala
+  // (--u local do quadro) em que todos os cards cabem. Só esconde card
+  // (com o aviso "+N") se nem no menor tamanho couber.
+  const LAYOUTS = ['', 'c2', 'c3 two', 'c3', 'c3 c4'];
+  const MIN_S = 0.4;
   let lastN = 0;
   function fitAlerts() {
-      const box = $('#alerts'), n = lastN;
-      {
-      box.querySelector('.more')?.remove();
-      const cards = [...box.querySelectorAll('.alert:not(.leaving)')];
-      cards.forEach(c => c.style.visibility = '');
-      const bottom = c => c.offsetTop + c.offsetHeight;
-      const over = cards.some(c => bottom(c) > box.clientHeight) || n > cards.length;
-      const cut = box.clientHeight - (over ? 46 : 0);
-      let visible = 0;
-      cards.forEach(c => { if (bottom(c) > cut) c.style.visibility = 'hidden'; else visible++; });
-      const hidden = n - visible;
-      if (hidden > 0) {
-        const m = document.createElement('div'); m.className = 'more';
-        m.textContent = `+ ${hidden} ${hidden > 1 ? 'alertas' : 'alerta'} além dos exibidos (veja o Zabbix)`; box.append(m);
-        m.style.position = 'absolute'; m.style.left = '0'; m.style.right = '0'; m.style.bottom = '0';
+    const box = $('#alerts'), n = lastN;
+    box.querySelector('.more')?.remove();
+    const cards = [...box.querySelectorAll('.alert:not(.leaving)')];
+    cards.forEach(c => c.style.visibility = '');
+    if (!n) { box.className = ''; box.style.removeProperty('--u'); return; }
+    const u = ($('#uprobe')?.offsetWidth || Math.min(innerWidth, innerHeight * 1.78)) / 100;
+    const tall = innerWidth / innerHeight < 1.3;
+    // layout inicial (o mesmo de antes) e limite de colunas (tela em pé é estreita)
+    const start = n > 12 ? 3 : n > 4 ? 2 : n > (tall ? 2 : 3) ? 1 : 0;
+    const end = Math.max(start, tall ? 3 : 4);
+    const fits = () => box.scrollHeight <= box.clientHeight + 1;
+    const apply = (cls, s) => { box.className = cls; box.style.setProperty('--u', (u * s) + 'px'); };
+    // com menos colunas o texto corta menos: fica no primeiro layout que
+    // couber com pelo menos 80% do tamanho; senão, no que der a maior escala
+    let best = null;
+    for (let i = start; i <= end; i++) {
+      const cls = LAYOUTS[i];
+      if (best && best.s >= 0.8) break;
+      apply(cls, 1);
+      let s = 1;
+      if (!fits()) {
+        apply(cls, MIN_S);
+        if (!fits()) continue;
+        let lo = MIN_S, hi = 1;
+        for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2; apply(cls, m); fits() ? lo = m : hi = m; }
+        s = lo;
       }
-      }
+      if (!best || s > best.s + 0.02) best = { cls, s };
+    }
+    const done = !!best;
+    apply(best ? best.cls : LAYOUTS[end], best ? best.s : MIN_S);
+    if (done) return;
+    // último recurso (dezenas de alertas): esconde o que sobrou e avisa
+    const bottom = c => c.offsetTop + c.offsetHeight;
+    const cut = box.clientHeight - 46;
+    let visible = 0;
+    cards.forEach(c => { if (bottom(c) > cut) c.style.visibility = 'hidden'; else visible++; });
+    const hidden = n - visible;
+    if (hidden > 0) {
+      const m = document.createElement('div'); m.className = 'more';
+      m.textContent = `+ ${hidden} ${hidden > 1 ? 'alertas' : 'alerta'} além dos exibidos (veja o Zabbix)`; box.append(m);
+      m.style.position = 'absolute'; m.style.left = '0'; m.style.right = '0'; m.style.bottom = '0';
+    }
   }
   window.addEventListener('resize', () => requestAnimationFrame(() => { if (state) render(); fitAlerts(); fitOlts(); }));
 

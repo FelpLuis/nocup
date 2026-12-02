@@ -968,7 +968,17 @@ class Engine:
                     for k, v in sorted(olts.items()) if k and k != "?"]
 
         order = {"pon": 0, "cto": 1, "parcial": 2}
-        alert_list = sorted(alerts.values(), key=lambda a: (order[a["kind"]], a["since"]))
+        def pon_num(p):
+            try:
+                return [int(n) for n in str(p).split("/")]
+            except ValueError:
+                return [999999]
+
+        # Agrupa por PON (OLT + PON, em ordem numérica); sem PON vai pro fim.
+        # Dentro da mesma PON: PON down > CTO down > parcial, depois o mais antigo.
+        alert_list = sorted(alerts.values(), key=lambda a: (
+            not a.get("pon"), str(a.get("olt_name") or a.get("olt") or ""),
+            pon_num(a.get("pon")) if a.get("pon") else [], order[a["kind"]], a["since"]))
         quedas = to_int(global_items.get("ixc.cto.quedas"), None)
         ncto_down = sum(1 for a in alerts.values() if a["kind"] == "cto") + \
             sum(len(a["ctos"]) for a in pon_alerts.values())
