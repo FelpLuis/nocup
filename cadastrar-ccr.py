@@ -39,6 +39,8 @@ CCR_IP = os.environ.get("CCR_IP", "190.111.108.146")
 CCR_PORTA = os.environ.get("CCR_PORTA", "161")
 CCR_NOME = os.environ.get("CCR_NOME", "CCR2004 UPDOWN CENTRO")
 CCR_GRUPO = os.environ.get("CCR_GRUPO", "UpDown Bases")
+# a CCR entra também nos grupos deste host, para quem já lê o F1A (o painel de links) ler a CCR
+VIZINHO = os.environ.get("VIZINHO", "NE8000 F1A PPPOE BASE")
 SYSDESCR = "1.3.6.1.2.1.1.1.0"
 # MIKROTIK-MIB mtxrOpticalTable (SFP): índice = ifIndex; 2 nome, 9 TX e 10 RX em milésimos de dBm
 MTXR_OPT = "1.3.6.1.4.1.14988.1.1.19.1.1"
@@ -131,6 +133,20 @@ def grupo(api):
     return api.grava("hostgroup.create", {"name": CCR_GRUPO}, "groupid")["groupids"][0]
 
 
+def grupos_do_vizinho(api):
+    if not VIZINHO:
+        return []
+    h = api.call("host.get", {"output": ["hostid"], "filter": {"name": VIZINHO},
+                              "selectHostGroups": ["groupid", "name"], "selectGroups": ["groupid", "name"]}) or []
+    if not h:
+        aviso("Não achei o host %s para copiar os grupos." % VIZINHO)
+        return []
+    gs = h[0].get("hostgroups") or h[0].get("groups") or []
+    if gs:
+        info("A CCR entra também nos grupos do %s: %s" % (VIZINHO, ", ".join(g["name"] for g in gs)))
+    return [g["groupid"] for g in gs]
+
+
 def cadastrar(api, ip, porta, com, tpl):
     nome = input("Nome do host no Zabbix [%s]: " % CCR_NOME).strip() or CCR_NOME
     tecnico = re.sub(r"[^A-Za-z0-9._ -]", "", nome).strip()[:128] or "ccr2004-updown"
@@ -138,14 +154,12 @@ def cadastrar(api, ip, porta, com, tpl):
            "details": {"version": 2, "bulk": 1, "community": "{$SNMP_COMMUNITY}"}}
     macro = {"macro": "{$SNMP_COMMUNITY}", "value": com, "type": 1,
              "description": "Comunidade SNMP da CCR (cadastrar-ccr.py)"}
-    gid = grupo(api)
-    h = api.call("host.get", {"output": ["hostid", "host", "name"], "filter": {"host": tecnico},
-                              "selectInterfaces": "extend", "selectParentTemplates": ["templateid"],
-                              "selectMacros": ["hostmacroid", "macro"]})
+    gids = [grupo(api)] + grupos_do_vizinho(api)
+    sel = {"output": ["hostid", "host", "name"], "selectInterfaces": "extend", "selectParentTemplates": ["templateid"],
+           "selectMacros": ["hostmacroid", "macro"], "selectHostGroups": ["groupid"], "selectGroups": ["groupid"]}
+    h = api.call("host.get", dict(sel, filter={"host": tecnico}))
     if not h:
-        h = api.call("host.get", {"output": ["hostid", "host", "name"], "filter": {"name": nome},
-                                  "selectInterfaces": "extend", "selectParentTemplates": ["templateid"],
-                                  "selectMacros": ["hostmacroid", "macro"]})
+        h = api.call("host.get", dict(sel, filter={"name": nome}))
     if h:
         h = h[0]
         snmp = [i for i in h.get("interfaces", []) if str(i["type"]) == "2"]
@@ -156,13 +170,16 @@ def cadastrar(api, ip, porta, com, tpl):
             api.grava("hostinterface.create", dict(itf, hostid=h["hostid"]), "interfaceid")
         tids = set(t["templateid"] for t in h.get("parentTemplates", [])) | {tpl["templateid"]}
         macros = [m for m in h.get("macros", []) if m["macro"] != "{$SNMP_COMMUNITY}"]
+        atuais = [g["groupid"] for g in (h.get("hostgroups") or h.get("groups") or [])]
+        todos = list(dict.fromkeys(atuais + gids))
         api.grava("host.update", {"hostid": h["hostid"], "templates": [{"templateid": t} for t in tids],
+                                  "groups": [{"groupid": g} for g in todos],
                                   "macros": [{"hostmacroid": m["hostmacroid"]} for m in macros] + [macro]})
         ok("Host atualizado: %s" % h["name"])
         hostid = h["hostid"]
     else:
         hostid = api.grava("host.create", {
-            "host": tecnico, "name": nome, "groups": [{"groupid": gid}], "interfaces": [itf],
+            "host": tecnico, "name": nome, "groups": [{"groupid": g} for g in dict.fromkeys(gids)], "interfaces": [itf],
             "templates": [{"templateid": tpl["templateid"]}], "macros": [macro],
             "tags": [{"tag": "cliente", "value": "UpDown"}, {"tag": "local", "value": "base"}]}, "hostid")["hostids"][0]
         ok("Host criado: %s (grupo %s, template %s)" % (nome, CCR_GRUPO, tpl["name"]))
