@@ -21,9 +21,11 @@ se o cliente já está lá, os dados dele são atualizados.
 """
 import json
 import os
+import re
 import shutil
 import sys
 import time
+import urllib.request
 
 ARQ = os.environ.get("LINKS_JSON", "/etc/painel-links/links.json")
 ID = os.environ.get("ID", "updown")
@@ -41,11 +43,79 @@ FISICA_ROTULO = os.environ.get("FISICA_ROTULO", "ROTA VILA NOVA")
 OUTRA_ROTULO = os.environ.get("OUTRA_ROTULO", "CCR PORTA2")
 
 
+def aviso(m): print("\033[33m!\033[0m " + m)
 def ok(m):    print("\033[32m✔\033[0m " + m)
 def info(m):  print("\033[36m•\033[0m " + m)
 def falha(m):
     print("\033[31m✘ " + m + "\033[0m", file=sys.stderr)
     sys.exit(1)
+
+
+def conferir(cfg, link):
+    """Vê cada porta do card como o painel vê: com o token dele, no Zabbix dele."""
+    pasta = os.path.dirname(ARQ)
+    try:
+        token = open(os.path.join(pasta, "token")).read().strip()
+    except OSError:
+        aviso("Sem acesso ao token do painel (%s/token); rode como root para conferir as portas." % pasta)
+        return
+    try:
+        url = open(os.path.join(pasta, "zabbix_url")).read().strip()
+    except OSError:
+        url = "http://127.0.0.1:19090/api_jsonrpc.php"
+
+    def call(metodo, params):
+        req = urllib.request.Request(url, json.dumps({"jsonrpc": "2.0", "method": metodo, "params": params,
+                                                      "id": 1}).encode(),
+                                     {"Content-Type": "application/json-rpc", "Authorization": "Bearer " + token})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            d = json.load(r)
+        if "error" in d:
+            raise RuntimeError(d["error"].get("data") or d["error"].get("message"))
+        return d["result"]
+
+    print("\nConferindo as portas do card com o token do painel:")
+    equip, faltou = cfg.get("equipamentos", {}), 0
+    for papel in ("trafego", "membros", "outra_ponta"):
+        for porta in link.get(papel, []):
+            eq, ifn = porta[0], porta[1]
+            nome_zbx = equip.get(eq, {}).get("zabbix", eq)
+            rot = "%s %s (%s)" % (nome_zbx, ifn, {"trafego": "tráfego", "membros": "porta física",
+                                                  "outra_ponta": "outra ponta"}[papel])
+            try:
+                hs = [h for h in call("host.get", {"output": ["hostid", "name"], "search": {"name": nome_zbx}})
+                      if re.sub(r"\s+", " ", h["name"].split("|")[-1]).strip().upper()
+                      == re.sub(r"\s+", " ", nome_zbx).strip().upper()]
+                if not hs:
+                    aviso("%s: o painel não enxerga o host. Falta permissão de leitura para o usuário do painel "
+                          "(o cadastrar-ccr.py põe a CCR nos grupos do F1A) ou o nome no Zabbix é outro." % rot)
+                    faltou += 1
+                    continue
+                its = call("item.get", {"output": ["name", "key_", "lastclock"], "hostids": [hs[0]["hostid"]],
+                                        "monitored": True, "search": {"name": "Interface " + ifn},
+                                        "startSearch": True})
+            except Exception as e:  # noqa
+                aviso("%s: não consegui consultar o Zabbix (%s)." % (rot, e))
+                return
+            its = [i for i in its if re.match(r"^Interface\s+%s(\(|:)" % re.escape(ifn), i["name"])]
+            traf = [i for i in its if re.match(r"^net\.if\.(in|out)\[", i["key_"])]
+            opt = [i for i in its if re.match(r"^(hwEntityOptical|mtxrOptical)(Rx|Tx)Power", i["key_"])]
+            if not its:
+                aviso("%s: nenhum item dessa porta no Zabbix ainda (a descoberta do template ainda não "
+                      "criou; espere alguns minutos)." % rot)
+                faltou += 1
+                continue
+            partes = ["tráfego %s" % ("ok" if traf else "sem item")]
+            if papel != "trafego":
+                partes.append("RX/TX %s" % ("ok" if opt else "sem item"))
+                if not opt and str(eq).startswith("CCR"):
+                    partes[-1] += " (rode o cadastrar-ccr.py e escolha essa porta: ele cria o RX/TX)"
+            sem_dado = [i for i in traf + opt if str(i.get("lastclock", "0")) == "0"]
+            if sem_dado:
+                partes.append("%d item(ns) ainda sem a primeira coleta" % len(sem_dado))
+            (ok if traf and (opt or papel == "trafego") and not sem_dado else aviso)("%s: %s" % (rot, ", ".join(partes)))
+    if not faltou:
+        info("Se algo apareceu agora, o painel enxerga na próxima releitura (o arquivo salvo agora já força).")
 
 
 def main():
@@ -94,7 +164,10 @@ def main():
         link["outra_ponta"] = [p[:2] + ([OUTRA_ROTULO] if OUTRA_ROTULO else []) for p in links[atual]["outra_ponta"]]
     if atual is not None:
         if links[atual] == link:
-            ok('"%s" já está no Clientes ISP, igual. Nada a fazer.' % NOME)
+            ok('"%s" já está no Clientes ISP, igual.' % NOME)
+            os.utime(ARQ, None)   # data nova no arquivo: o painel relê os itens do Zabbix agora
+            info("Painel avisado para reler os itens do Zabbix (em até 30 s).")
+            conferir(cfg, link)
             return
         links[atual] = link
         acao = "atualizado"
@@ -120,6 +193,7 @@ def main():
         NOME, acao, chave, IFACE, (" · porta física " + FISICA) if FISICA else "",
         (" · outra ponta %s %s" % tuple(link["outra_ponta"][0][:2])) if link.get("outra_ponta") else ""))
     info("O painel relê o arquivo em até 30 s (9443 e /tv-isp).")
+    conferir(cfg, link)
 
 
 if __name__ == "__main__":
