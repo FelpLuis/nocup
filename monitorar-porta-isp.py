@@ -252,19 +252,20 @@ def tabela_de_interfaces(texto):
     return {n: {"idx": idx, "alias": alias.get(idx, ""), "up": oper.get(idx, "")} for idx, n in nomes.items()}
 
 
-def interfaces_pelo_zabbix(api, host, itf):
-    """Lê ifName/ifAlias/ifOperStatus pelo próprio Zabbix (que conhece a comunidade, mesmo secreta):
-    item temporário walk[], coleta na hora, lê e apaga."""
+def walk_pelo_zabbix(api, host, itf, oids, o_que="as interfaces"):
+    """Lê OIDs pelo próprio Zabbix (que conhece a comunidade, mesmo secreta):
+    item temporário walk[], coleta na hora, devolve o texto e apaga o item."""
     if ZBX_V < (6, 4):
-        return {}
-    chave = "nocup.interfaces.walk"
-    info("Pedindo ao Zabbix a lista de interfaces de %s (item temporário, apagado em seguida)…" % host["name"])
-    velho = api.call("item.get", {"output": ["itemid"], "hostids": host["hostid"], "filter": {"key_": chave}})
+        return ""
+    chave = "nocup.walk.temporario"
+    info("Pedindo ao Zabbix %s de %s (item temporário, apagado em seguida)…" % (o_que, host["name"]))
+    velho = api.call("item.get", {"output": ["itemid"], "hostids": host["hostid"],
+                                  "filter": {"key_": [chave, "nocup.interfaces.walk"]}})
     if velho:
-        api.call("item.delete", [velho[0]["itemid"]])
+        api.call("item.delete", [v["itemid"] for v in velho])
     itemid = api.call("item.create", {
-        "hostid": host["hostid"], "interfaceid": itf["interfaceid"], "name": "nocup: leitura temporária das interfaces",
-        "key_": chave, "type": 20, "snmp_oid": "walk[%s,%s,%s]" % (IF_NAME, IF_ALIAS, IF_OPER),
+        "hostid": host["hostid"], "interfaceid": itf["interfaceid"], "name": "nocup: leitura temporária",
+        "key_": chave, "type": 20, "snmp_oid": "walk[%s]" % ",".join(oids),
         "value_type": 4, "delay": "1h", "history": "1d", "trends": "0"})["itemids"][0]
     try:
         inicio, pediu, texto = time.time(), 0, ""
@@ -286,22 +287,26 @@ def interfaces_pelo_zabbix(api, host, itf):
             sys.stdout.write("."); sys.stdout.flush()
         print()
         if not texto:
-            aviso("O Zabbix não trouxe a lista a tempo.")
-            return {}
-        # lastvalue pode vir cortado; se faltar a porta, busca o histórico completo
+            aviso("O Zabbix não trouxe a leitura a tempo.")
+            return ""
+        # lastvalue pode vir cortado; o histórico tem o valor inteiro
         hist = api.call("history.get", {"output": "extend", "history": 4, "itemids": [itemid],
                                         "sortfield": "clock", "sortorder": "DESC", "limit": 1})
         if hist and len(hist[0].get("value", "")) > len(texto):
             texto = hist[0]["value"]
-        ifs = tabela_de_interfaces(texto)
-        if ifs:
-            ok("O Zabbix leu %d interfaces do equipamento." % len(ifs))
-        return ifs
+        return texto
     finally:
         try:
             api.call("item.delete", [itemid])
         except ZbxError:
             aviso("Não consegui apagar o item temporário \"%s\"; apague à mão." % chave)
+
+
+def interfaces_pelo_zabbix(api, host, itf):
+    ifs = tabela_de_interfaces(walk_pelo_zabbix(api, host, itf, [IF_NAME, IF_ALIAS, IF_OPER], "a lista de interfaces"))
+    if ifs:
+        ok("O Zabbix leu %d interfaces do equipamento." % len(ifs))
+    return ifs
 
 
 def interfaces_por_snmp(api, host):

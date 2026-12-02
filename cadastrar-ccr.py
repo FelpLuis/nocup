@@ -11,7 +11,8 @@ O que faz, em ordem:
   2. pede IP, porta e comunidade SNMP da CCR e testa daqui antes de cadastrar
   3. acha o template MikroTik do modelo (pelo sysDescr que a CCR responde)
   4. cria/atualiza o host, com a comunidade como macro secreta do host
-  5. pede ao Zabbix a lista de interfaces da CCR e você escolhe a que recebe o link
+  5. pede ao Zabbix a lista de interfaces da CCR e você escolhe a que recebe o link;
+     se for SFP, cria o RX/TX óptico dela (o template MikroTik não coleta)
   6. manda o Zabbix descobrir as interfaces agora (sem esperar 1 h)
   7. mostra o comando que liga essa porta como "outra ponta" do card UpDown
      no Monitoramento de Links (adicionar-cliente-isp.py)
@@ -39,6 +40,8 @@ CCR_PORTA = os.environ.get("CCR_PORTA", "161")
 CCR_NOME = os.environ.get("CCR_NOME", "CCR2004 UPDOWN CENTRO")
 CCR_GRUPO = os.environ.get("CCR_GRUPO", "UpDown Bases")
 SYSDESCR = "1.3.6.1.2.1.1.1.0"
+# MIKROTIK-MIB mtxrOpticalTable (SFP): índice = ifIndex; 2 nome, 9 TX e 10 RX em milésimos de dBm
+MTXR_OPT = "1.3.6.1.4.1.14988.1.1.19.1.1"
 
 
 def snmpget(com, ip, porta, oid):
@@ -171,6 +174,44 @@ def cadastrar(api, ip, porta, com, tpl):
                                  "selectParentTemplates": ["templateid", "name"]})[0]
 
 
+def dbm_txt(v):
+    return ("%+.2f dBm" % v).replace(".", ",")
+
+
+def garantir_optica(api, host, itf, porta, alias):
+    """O template MikroTik não coleta o sinal dos SFP: cria RX e TX da porta do link
+    (chaves mtxrOptical*, que o Monitoramento de Links reconhece)."""
+    texto = b.walk_pelo_zabbix(api, host, itf, [MTXR_OPT + ".2", MTXR_OPT + ".9", MTXR_OPT + ".10"],
+                               "o sinal óptico dos SFP")
+    nomes = b.tabela(texto, MTXR_OPT + ".2")
+    tx, rx = b.tabela(texto, MTXR_OPT + ".9"), b.tabela(texto, MTXR_OPT + ".10")
+    idx = next((i for i, n in nomes.items() if n == porta), None)
+    if not idx:
+        aviso("A CCR não informou leitura óptica da %s (SFPs com leitura: %s)."
+              % (porta, ", ".join(sorted(nomes.values())) or "nenhum"))
+        return
+    try:
+        v_rx, v_tx = float(rx.get(idx)) / 1000, float(tx.get(idx)) / 1000
+        ok("Sinal agora na %s: RX %s · TX %s" % (porta, dbm_txt(v_rx), dbm_txt(v_tx)))
+    except (TypeError, ValueError):
+        aviso("A %s está na tabela óptica, mas sem valor de RX/TX agora." % porta)
+    rot = "Interface %s(%s)" % (porta, alias) if alias else "Interface %s" % porta
+    for col, chave, nome in ((".10", "mtxrOpticalRxPower[%s]", "Optical RX power"),
+                             (".9", "mtxrOpticalTxPower[%s]", "Optical TX power")):
+        k = chave % idx
+        p = {"name": "%s: %s" % (rot, nome), "type": 20, "snmp_oid": MTXR_OPT + col + "." + idx,
+             "value_type": 0, "units": "dBm", "delay": "1m", "history": "30d",
+             "preprocessing": [b.prep_mult("0.001")],
+             "tags": [{"tag": "component", "value": "optical"}, {"tag": "interface", "value": porta}]}
+        existe = api.call("item.get", {"output": ["itemid"], "hostids": host["hostid"], "filter": {"key_": k}})
+        if existe:
+            api.grava("item.update", dict(p, itemid=existe[0]["itemid"]))
+            ok("Item atualizado: %s" % p["name"])
+        else:
+            api.grava("item.create", dict(p, hostid=host["hostid"], interfaceid=itf["interfaceid"], key_=k), "itemid")
+            ok("Item criado: %s" % p["name"])
+
+
 def descobrir_agora(api, host):
     regras = api.call("discoveryrule.get", {"output": ["itemid", "name"], "hostids": host["hostid"]}) or []
     if not regras:
@@ -199,14 +240,17 @@ def main():
             ifs = b.interfaces_pelo_zabbix(api, host, itf)
             if ifs:
                 nomes = sorted(n for n in ifs if not re.match(r"^(lo|bridge-?local)$", n))
-                padrao = next((k for k, n in enumerate(nomes)
-                               if re.search(r"2028|updown|abril|f1a|ne8000|uplink", n + " " + ifs[n]["alias"], re.I)), 0)
+                padrao = next((k for k, n in enumerate(nomes) if re.search(r"f1a|ne8000", ifs[n]["alias"], re.I)),
+                              next((k for k, n in enumerate(nomes)
+                                    if re.search(r"2028|updown|abril|uplink", n + " " + ifs[n]["alias"], re.I)), 0))
                 rot = ["%s%s%s" % (n, "  — " + ifs[n]["alias"] if ifs[n]["alias"] else "",
                                    "  [%s]" % ("up" if str(ifs[n]["up"]).endswith("1") else "down")
                                    if ifs[n]["up"] else "") for n in nomes]
                 porta_link = nomes[escolher("Interfaces da CCR — qual recebe o link do F1A (a VLAN 2028 "
                                             "ou a SFP onde ela chega)?", rot, padrao)]
                 ok("Porta do link na CCR: " + porta_link)
+                if porta_link.lower().startswith(("sfp", "qsfp")):
+                    garantir_optica(api, host, itf, porta_link, ifs[porta_link]["alias"])
             else:
                 aviso("O Zabbix ainda não conseguiu ler a CCR por SNMP; confira IP, comunidade e o Addresses do SNMP na CCR.")
             descobrir_agora(api, host)
