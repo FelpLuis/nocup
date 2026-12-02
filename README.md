@@ -44,8 +44,8 @@ No UPT-UBUNTU02, como root:
 python3 monitorar-porta-isp.py
 ```
 
-Padrão: porta 9 do F1A BASE (base da UpDown), card "UpDown" na dashboard "Clientes ISP".
-Para outra porta/cliente: `HOST=F1A PORTA=9 NOME="UpDown" DASH="Clientes ISP" python3 monitorar-porta-isp.py`.
+Padrão: porta 9 do F1A BASE (UPDOWN CENTRO, BASE 9 DE ABRIL), card "UPDOWN CENTRO" na dashboard "Clientes ISP".
+Para outra porta/cliente: `HOST=F1A PORTA=9 NOME="UPDOWN CENTRO" DASH="Clientes ISP" python3 monitorar-porta-isp.py`.
 Só testar, sem gravar: `SIMULAR=1 python3 monitorar-porta-isp.py`.
 
 Para o mesmo cliente aparecer no Monitoramento de Links (9443) e na TV `/tv-isp`:
@@ -54,7 +54,7 @@ Para o mesmo cliente aparecer no Monitoramento de Links (9443) e na TV `/tv-isp`
 sudo python3 adicionar-cliente-isp.py
 ```
 
-Padrão: UpDown, `GigabitEthernet0/1/9.2028` (tráfego) + `GigabitEthernet0/1/9` (estado e RX/TX) do NE8000 F1A PPPOE BASE.
+Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), `GigabitEthernet0/1/9.2028` (tráfego) + `GigabitEthernet0/1/9` (estado e RX/TX) do NE8000 F1A PPPOE BASE.
 O painel relê o `links.json` sozinho. A TV `/tv-isp` ganha linhas quando passa de 10 clientes (`sudo bash instalar-tv.sh`).
 
 CCR2004 da UPDOWN CENTRO (outra ponta do link) no Zabbix:

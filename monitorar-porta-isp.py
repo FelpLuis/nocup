@@ -6,10 +6,10 @@ dashboard "Clientes ISP".
 
   python3 monitorar-porta-isp.py
 
-Feito para a porta 9 do F1A BASE, que liga a base da UpDown (30 de Abril), mas
+Feito para a porta 9 do F1A BASE, que liga a UPDOWN CENTRO (BASE 9 DE ABRIL), mas
 serve para qualquer porta/cliente:
 
-  HOST=F1A PORTA=9 NOME="UpDown" DASH="Clientes ISP" python3 monitorar-porta-isp.py
+  HOST=F1A PORTA=9 NOME="UPDOWN CENTRO" DASH="Clientes ISP" python3 monitorar-porta-isp.py
   IFACE="GigabitEthernet0/1/9.2028" python3 monitorar-porta-isp.py   # nome exato, pula a escolha
 
 O que faz, em ordem:
@@ -670,7 +670,7 @@ def main():
     try:
         host = achar_host(api)
         itf, ifname, d = achar_porta(api, host)
-        nome_card = NOME or input("Nome do card / cliente [UpDown]: ").strip() or "UpDown"
+        nome_card = NOME or input("Nome do card / cliente [UPDOWN CENTRO]: ").strip() or "UPDOWN CENTRO"
         ids, nomes = garantir_itens(api, host, itf, ifname, d, nome_card)
         garantir_alarme(api, host, ifname, d["idx"], ids, nome_card)
         graphid = garantir_grafico(api, host, ifname, ids, nome_card)
