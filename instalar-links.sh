@@ -265,7 +265,7 @@ DEFAULT_CONFIG = {
                  "membros": [["NE8000_CUB", G + "2"], ["NE8000_CUB", G + "3"]]},
                 {"id": "meles-conect", "nome": "Meles Conect", "trafego": [["S6730_SANTOS", X + "12"]]},
                 {"id": "celerix", "nome": "Celerix", "trafego": [["NE8000_CUB", G + "21"]]},
-                {"id": "updown", "nome": "UpDown", "local": "Base 30 de Abril",
+                {"id": "updown", "nome": "UPDOWN CENTRO",
                  "trafego": [["NE8000_CUB", G + "9.2028"]], "membros": [["NE8000_CUB", G + "9"]]},
             ],
         },

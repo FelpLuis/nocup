@@ -56,3 +56,12 @@ sudo python3 adicionar-cliente-isp.py
 
 Padrão: UpDown, `GigabitEthernet0/1/9.2028` (tráfego) + `GigabitEthernet0/1/9` (estado e RX/TX) do NE8000 F1A PPPOE BASE.
 O painel relê o `links.json` sozinho. A TV `/tv-isp` ganha linhas quando passa de 10 clientes (`sudo bash instalar-tv.sh`).
+
+CCR2004 da UPDOWN CENTRO (outra ponta do link) no Zabbix:
+
+```bash
+python3 cadastrar-ccr.py
+```
+
+No fim ele mostra o comando `OUTRA_HOST=… OUTRA_IFACE=… sudo -E python3 adicionar-cliente-isp.py` que liga a porta da CCR ao card.
+Na TV `/tv-isp`, a UPDOWN CENTRO fica em destaque no topo (linha inteira); a lista é `ISP_TOPO` no tv.html.
