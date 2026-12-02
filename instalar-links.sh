@@ -266,7 +266,7 @@ DEFAULT_CONFIG = {
                 {"id": "meles-conect", "nome": "Meles Conect", "trafego": [["S6730_SANTOS", X + "12"]]},
                 {"id": "celerix", "nome": "Celerix", "trafego": [["NE8000_CUB", G + "21"]]},
                 {"id": "updown", "nome": "UPDOWN CENTRO", "local": "BASE 9 DE ABRIL",
-                 "trafego": [["NE8000_CUB", G + "9.2028"]], "membros": [["NE8000_CUB", G + "9"]]},
+                 "trafego": [["NE8000_CUB", G + "9.2028"]], "membros": [["NE8000_CUB", G + "9", "ROTA VILA NOVA"]]},
             ],
         },
     ],
@@ -968,7 +968,7 @@ class Coletor:
         return {
             "id": d["id"], "nome": d.get("nome", d["id"]), "local": local,
             "interfaces": ifs if len(ifs) <= 2 else ["%d portas" % len(ifs)],
-            "rotas": [r for _, _, r in lista if r] or None,
+            "rotas": [r for papel, _, r in lista if r and papel == "trafego"] or None,
             "estado": estado, "motivos": motivos,
             "in": arred(entrada), "out": arred(saida),
             "cap": arred(cap), "cap_total": arred(cap_total), "uso": uso,
