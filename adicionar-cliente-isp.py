@@ -41,6 +41,10 @@ OUTRA_SIGLA = os.environ.get("OUTRA_SIGLA", "CENTRO")
 # nome do quadrinho de cada porta no card (vazio = sigla + interface)
 FISICA_ROTULO = os.environ.get("FISICA_ROTULO", "ROTA VILA NOVA")
 OUTRA_ROTULO = os.environ.get("OUTRA_ROTULO", "CCR PORTA2")
+# seção do painel onde o card entra (a padrão é a dos Clientes ISP)
+SECAO = os.environ.get("SECAO", "isp")
+SECAO_TITULO = os.environ.get("SECAO_TITULO", "Clientes ISP")
+SIGLA = os.environ.get("SIGLA", "CUB")   # sigla do equipamento, se ele ainda não está no links.json
 
 
 def aviso(m): print("\033[33m!\033[0m " + m)
@@ -131,15 +135,15 @@ def main():
     chave = next((k for k, e in equip.items() if str(e.get("zabbix", "")).strip().upper() == HOST.upper()), None)
     if not chave:
         chave = "NE8000_CUB" if "NE8000_CUB" not in equip else "EQ_" + str(len(equip) + 1)
-        equip[chave] = {"zabbix": HOST, "sigla": "CUB", "nome": HOST}
+        equip[chave] = {"zabbix": HOST, "sigla": SIGLA, "nome": HOST}
         info("Equipamento %s acrescentado como %s." % (HOST, chave))
     else:
         info("Equipamento %s = %s no links.json." % (HOST, chave))
 
     secoes = cfg.setdefault("secoes", [])
-    isp = next((s for s in secoes if s.get("id") == "isp"), None)
+    isp = next((s for s in secoes if s.get("id") == SECAO), None)
     if isp is None:
-        isp = {"id": "isp", "titulo": "Clientes ISP", "detalhe": "saída = para o cliente", "links": []}
+        isp = {"id": SECAO, "titulo": SECAO_TITULO, "detalhe": "saída = para o cliente", "links": []}
         secoes.append(isp)
     link = {"id": ID, "nome": NOME, "trafego": [[chave, IFACE]]}
     if LOCAL:
@@ -164,7 +168,7 @@ def main():
         link["outra_ponta"] = [p[:2] + ([OUTRA_ROTULO] if OUTRA_ROTULO else []) for p in links[atual]["outra_ponta"]]
     if atual is not None:
         if links[atual] == link:
-            ok('"%s" já está no Clientes ISP, igual.' % NOME)
+            ok('"%s" já está em %s, igual.' % (NOME, isp["titulo"]))
             os.utime(ARQ, None)   # data nova no arquivo: o painel relê os itens do Zabbix agora
             info("Painel avisado para reler os itens do Zabbix (em até 30 s).")
             conferir(cfg, link)
@@ -189,8 +193,8 @@ def main():
         pass
     os.replace(tmp, ARQ)
     ok("Cópia do links.json anterior: " + copia)
-    ok('"%s" %s no Clientes ISP: tráfego %s %s%s%s.' % (
-        NOME, acao, chave, IFACE, (" · porta física " + FISICA) if FISICA else "",
+    ok('"%s" %s em %s: tráfego %s %s%s%s.' % (
+        NOME, acao, isp["titulo"], chave, IFACE, (" · porta física " + FISICA) if FISICA else "",
         (" · outra ponta %s %s" % tuple(link["outra_ponta"][0][:2])) if link.get("outra_ponta") else ""))
     info("O painel relê o arquivo em até 30 s (9443 e /tv-isp).")
     conferir(cfg, link)
