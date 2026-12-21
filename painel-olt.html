@@ -493,6 +493,24 @@ body.tv-on .toasts{top:calc(env(safe-area-inset-top,0px) + 76px);bottom:auto;rig
 .tv-g-side small{font-size:var(--fs-11);color:var(--text-3);font-family:var(--font-mono)}
 .tv-g-side .spark{height:26px}
 .tv-g.none{grid-template-columns:1fr;color:var(--text-3);font-size:var(--fs-12)}
+/* modo TV no padrão do painel PON (8446): cores, fundo e cards, em qualquer tema */
+.tv{color-scheme:dark;
+  --bg:#050b1f; --surface-1:#0d1838; --surface-2:#0a1430; --surface-3:#13214a;
+  --line:rgba(11,187,239,.16); --line-strong:rgba(11,187,239,.32);
+  --text-1:#e8f1ff; --text-2:#ffffff; --text-3:#8ea3c7;
+  --ok-500:#1fd68a; --ok-bg:rgba(31,214,138,.08); --ok-line:rgba(31,214,138,.4); --ok-text:#1fd68a;
+  --warn-bg:rgba(255,176,32,.1); --warn-line:rgba(255,176,32,.5); --warn-text:#ffb020;
+  --danger-500:#ff3b5c; --danger-bg:rgba(255,59,92,.12); --danger-line:rgba(255,59,92,.5); --danger-text:#ff5c78;
+  --grad-danger:linear-gradient(90deg,#ff3b5c,#ff7a45);
+  --appbar-bg:transparent; --appbar-fg:#e8f1ff; --appbar-dim:#8ea3c7; --appbar-line:rgba(11,187,239,.16); --appbar-soft:rgba(255,255,255,.04);
+  background:radial-gradient(1200px 700px at 85% -10%,rgba(11,15,238,.28),transparent 60%),
+             radial-gradient(900px 600px at -10% 110%,rgba(155,0,255,.16),transparent 60%),var(--bg)}
+.tv:has(.tv-heat-card.is-danger){background:radial-gradient(1200px 700px at 85% -10%,rgba(255,59,92,.22),transparent 60%),
+             radial-gradient(900px 600px at -10% 110%,rgba(155,0,255,.16),transparent 60%),var(--bg)}
+.tv .tv-top{padding-left:0;padding-right:0}
+.tv .tv-top b{font-size:var(--fs-24);font-weight:700;letter-spacing:-.01em}
+.tv .tv-heat-card,.tv .tv-g{background:linear-gradient(180deg,rgba(13,24,56,.92),rgba(9,17,42,.92));border-radius:var(--r-xl)}
+.tv .tv-olt-h h2{text-transform:uppercase;letter-spacing:.18em;font-size:var(--fs-16);color:var(--text-3)}
 @media (max-width:900px){
   .tv{overflow-y:auto;grid-template-rows:auto auto auto}
   .tv-olt{grid-template-columns:minmax(0,1fr)}
@@ -1838,6 +1856,7 @@ const h0 = location.hash.slice(1);
 if (byId[h0]) ui.active = h0;
 start();
 startSoundLoop();
+if (/[?&]tv=1(&|$)/.test(location.search)) setTv(true);   // painel.../?tv=1 abre direto no modo TV
 try { checkSession(); } catch(e){}
 })();
 </script>
