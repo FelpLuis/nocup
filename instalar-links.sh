@@ -1669,6 +1669,34 @@ button{cursor:pointer}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--cyan-400);outline-offset:2px;border-radius:var(--r-sm)}
 :root[data-theme="light"] :focus-visible{outline-color:var(--brand-500)}
+/* guia Clientes Dedicados no padrão do painel PON (8446): cores, fundo e cards (só no tema escuro) */
+:root:not([data-theme="light"]) body.pon,:root:not([data-theme="light"]) .secao.sec-dedicados{
+  --bg:#050b1f; --surface-1:#0d1838; --surface-2:#0a1430; --surface-3:#13214a;
+  --line:rgba(11,187,239,.16); --line-strong:rgba(11,187,239,.38);
+  --text-1:#e8f1ff; --text-3:#8ea3c7;
+  --ok-500:#1fd68a; --ok-bg:rgba(31,214,138,.08); --ok-line:rgba(31,214,138,.4); --ok-text:#1fd68a;
+  --warn-bg:rgba(255,176,32,.1); --warn-line:rgba(255,176,32,.5); --warn-text:#ffb020;
+  --danger-500:#ff3b5c; --danger-bg:rgba(255,59,92,.12); --danger-line:rgba(255,59,92,.5); --danger-text:#ff5c78;
+  --meter-track:rgba(11,187,239,.12)}
+:root:not([data-theme="light"]) body.pon{--appbar-bg:#050b1f; --appbar-line:rgba(11,187,239,.16)}
+:root:not([data-theme="light"]) body.pon{
+  background-image:radial-gradient(1200px 700px at 85% -10%,rgba(11,15,238,.28),transparent 60%),
+                   radial-gradient(900px 600px at -10% 110%,rgba(155,0,255,.16),transparent 60%)}
+:root:not([data-theme="light"]) body.pon.alarme{
+  background-image:radial-gradient(1200px 700px at 85% -10%,rgba(255,59,92,.22),transparent 60%),
+                   radial-gradient(900px 600px at -10% 110%,rgba(155,0,255,.16),transparent 60%)}
+:root:not([data-theme="light"]) .sec-dedicados .secao-cab h2{text-transform:uppercase;letter-spacing:.18em;font-size:var(--fs-13);color:var(--text-3)}
+:root:not([data-theme="light"]) .sec-dedicados .card{background:linear-gradient(180deg,rgba(13,24,56,.92),rgba(9,17,42,.92));border-radius:var(--r-xl);padding-left:calc(var(--s-4) + 4px)}
+:root:not([data-theme="light"]) .sec-dedicados .card::before{width:6px;background:var(--ok-500)}
+:root:not([data-theme="light"]) .sec-dedicados .card[data-estado="atencao"]{background:linear-gradient(90deg,rgba(255,176,32,.12),rgba(9,17,42,.92) 60%);border-color:rgba(255,176,32,.3)}
+:root:not([data-theme="light"]) .sec-dedicados .card[data-estado="atencao"]::before{background:var(--warn-500)}
+:root:not([data-theme="light"]) .sec-dedicados .card:is([data-estado="critico"],[data-estado="degradado"],[data-estado="fora"]){background:linear-gradient(90deg,rgba(255,59,92,.2),rgba(9,17,42,.92) 60%);border-color:rgba(255,59,92,.45)}
+:root:not([data-theme="light"]) .sec-dedicados .card:is([data-estado="critico"],[data-estado="degradado"],[data-estado="fora"])::before{background:var(--danger-500)}
+:root:not([data-theme="light"]) .sec-dedicados .card[data-estado="sem-dados"]::before{background:#566a90}
+@media (prefers-reduced-motion:no-preference){
+  :root:not([data-theme="light"]) .sec-dedicados .card[data-estado="fora"]{animation:brilhoPon 2s infinite}
+}
+@keyframes brilhoPon{50%{box-shadow:0 0 0 2px rgba(255,59,92,.55),0 0 28px rgba(255,59,92,.35)}}
 .sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .skip{position:absolute;left:var(--s-2);top:-60px;z-index:var(--z-toast);background:var(--surface-1);padding:var(--s-2) var(--s-3);border-radius:var(--r-sm)}
 .skip:focus{top:calc(var(--safe-t) + var(--s-2))}
@@ -2208,6 +2236,10 @@ footer.fonte{margin-top:var(--s-6);text-align:center;font-size:var(--fs-12);colo
   function renderLista() {
     var lista = $('#lista'); lista.textContent = '';
     var lim = S.snap.limites;
+    // guia Clientes Dedicados aberta: a página toda no padrão do painel PON (8446)
+    var ded = S.snap.secoes.filter(function (s) { return s.id === 'dedicados'; })[0];
+    document.body.classList.toggle('pon', S.filtro === 'dedicados');
+    document.body.classList.toggle('alarme', S.filtro === 'dedicados' && !!ded && ded.links.some(function (l) { return l.estado === 'fora' || l.estado === 'critico'; }));
     if (S.filtro === 'alertas') {
       var al = alertas().sort(function (a, b) { return (ORDEM[b.l.estado] - ORDEM[a.l.estado]) || 0; });
       var sec = el('section', 'secao');
@@ -2221,7 +2253,7 @@ footer.fonte{margin-top:var(--s-6);text-align:center;font-size:var(--fs-12);colo
     }
     S.snap.secoes.forEach(function (s) {
       if (S.filtro !== 'todos' && S.filtro !== s.id) return;
-      var sec = el('section', 'secao'); sec.setAttribute('aria-labelledby', 'sec-' + s.id);
+      var sec = el('section', 'secao sec-' + s.id); sec.setAttribute('aria-labelledby', 'sec-' + s.id);
       var cab = el('div', 'secao-cab'); var h = el('h2', null, s.titulo); h.id = 'sec-' + s.id; cab.appendChild(h);
       if (s.detalhe) cab.appendChild(el('small', null, s.detalhe));
       var nal = s.links.filter(function (l) { return l.estado !== 'ok'; }).length;
