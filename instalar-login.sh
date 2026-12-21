@@ -912,6 +912,13 @@ else
   info "Atenção: falta o painel. Coloque o painel-olt.html em /var/www/painel-olt/index.html"
 fi
 
+# Site já vinculado ao portal (vincular-portal.sh): reescrever o nginx voltaria ao login antigo
+# e o /zbx-api deixaria de responder ao painel ("Falha no Zabbix"). Só o painel é atualizado.
+if grep -qs "_portal_auth" "$SITE"; then
+  ok "O site já usa o login do portal; o nginx foi mantido como estava."
+  exit 0
+fi
+
 # 5. nginx
 BAK=""
 if [ -f "$SITE" ]; then BAK="$SITE.bak-$(date +%Y%m%d-%H%M%S)"; cp "$SITE" "$BAK"; fi
