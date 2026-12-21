@@ -7,6 +7,7 @@ Scripts e painéis do NOC da UpDown Internet.
 | `painel-olt.html`, `instalar-login.sh` | Painel das OLTs (porta 8443) e login |
 | `instalar-links.sh`, `instalar-tv.sh` | Painel de links (porta 9443) e telas de TV |
 | `provisionar-zabbix.py`, `iniciar_migracao_pon.py` | Provisionamento do Zabbix próprio |
+| `copiar-zabbix-lv.py` | Copia os hosts e templates do Zabbix da LV (zbx7) para o Zabbix próprio (19090) |
 | `painel-pon/`, `instalar-pon.sh` | Tela de TV de alertas PON down / CTO down (porta 8446) — veja [painel-pon/README.md](painel-pon/README.md) |
 | `documentacao/`, `instalar-documentacao.sh` | Documentação de equipamentos (racks 3D por site, interfaces editáveis + Zabbix) em https://documentacao.noc.updown.com.br — veja [documentacao/README.md](documentacao/README.md) |
 | `vincular-portal.sh`, `vincular-portal.py` | Liga todos os painéis acima ao login único do [Portal NOC](https://portal.updown.com.br) |
