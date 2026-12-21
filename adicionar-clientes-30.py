@@ -10,7 +10,7 @@ Cliente que já está em outra guia (ex.: CELERIX nos Clientes ISP) é movido pa
 
 Acha a porta de cada cliente no Zabbix pela descrição da interface (o nome do cliente
 na descrição da porta ou da subinterface). Se achar mais de uma, pergunta qual.
-Outros clientes:  CLIENTES="CELERIX,UNIMETAL,BCS,T5S,FULANO" sudo -E python3 adicionar-clientes-30.py
+Outros clientes:  CLIENTES="CELERIX,UNIMETAL,BCS,T5S,VIBRA,FULANO" sudo -E python3 adicionar-clientes-30.py
 Cliente que não achou (descrição sem o nome): ponha à mão com o adicionar-cliente-isp.py,
   SECAO=dedicados SECAO_TITULO="Clientes Dedicados" ID=bcs NOME="BCS" LOCAL="" HOST="..." \\
   IFACE="GigabitEthernet0/1/5.300" FISICA="GigabitEthernet0/1/5" FISICA_ROTULO="" sudo -E python3 adicionar-cliente-isp.py
@@ -25,7 +25,7 @@ _spec = importlib.util.spec_from_file_location("cliente_isp", os.path.join(AQUI,
 isp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(isp)
 
-CLIENTES = [c.strip() for c in os.environ.get("CLIENTES", "CELERIX,UNIMETAL,BCS,T5S").split(",") if c.strip()]
+CLIENTES = [c.strip() for c in os.environ.get("CLIENTES", "CELERIX,UNIMETAL,BCS,T5S,VIBRA").split(",") if c.strip()]
 SECAO = os.environ.get("SECAO", "dedicados")
 SECAO_TITULO = os.environ.get("SECAO_TITULO", "Clientes Dedicados")
 # "Interface GE0/1/9.300(10G)(CELERIX /30): Bits received" -> GE0/1/9.300 e a descrição
