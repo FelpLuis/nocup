@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Põe os clientes dedicados (bloco IP /30) numa seção própria do Monitoramento de Links
-(9443): um card por cliente com o tráfego e o sinal da fibra (RX/TX) da porta dele.
+Põe os clientes dedicados (bloco IP /30) na guia "Clientes Dedicados" do Monitoramento de
+Links (https://monitoramento.updown.com.br:9443/) e na TV /tv-dedicados: um card por cliente
+com o tráfego e o sinal da fibra (RX/TX) da porta dele.
+Cliente que já está em outra guia (ex.: CELERIX nos Clientes ISP) é movido para cá, com as mesmas portas.
 
   sudo python3 adicionar-clientes-30.py
 
@@ -10,7 +12,7 @@ Acha a porta de cada cliente no Zabbix pela descrição da interface (o nome do 
 na descrição da porta ou da subinterface). Se achar mais de uma, pergunta qual.
 Outros clientes:  CLIENTES="CELERIX,UNIMETAL,BCS,T5S,FULANO" sudo -E python3 adicionar-clientes-30.py
 Cliente que não achou (descrição sem o nome): ponha à mão com o adicionar-cliente-isp.py,
-  SECAO=clientes30 SECAO_TITULO="Clientes /30" ID=bcs NOME="BCS" LOCAL="" HOST="..." \\
+  SECAO=dedicados SECAO_TITULO="Clientes Dedicados" ID=bcs NOME="BCS" LOCAL="" HOST="..." \\
   IFACE="GigabitEthernet0/1/5.300" FISICA="GigabitEthernet0/1/5" FISICA_ROTULO="" sudo -E python3 adicionar-cliente-isp.py
 """
 import importlib.util
@@ -24,8 +26,8 @@ isp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(isp)
 
 CLIENTES = [c.strip() for c in os.environ.get("CLIENTES", "CELERIX,UNIMETAL,BCS,T5S").split(",") if c.strip()]
-SECAO = os.environ.get("SECAO", "clientes30")
-SECAO_TITULO = os.environ.get("SECAO_TITULO", "Clientes /30")
+SECAO = os.environ.get("SECAO", "dedicados")
+SECAO_TITULO = os.environ.get("SECAO_TITULO", "Clientes Dedicados")
 # "Interface GE0/1/9.300(10G)(CELERIX /30): Bits received" -> GE0/1/9.300 e a descrição
 RX_ITEM = re.compile(r"^Interface\s+([^\s(:]+?)(?:\(\d+G\))?(?:\((.*)\))?:\s")
 
@@ -65,10 +67,58 @@ def portas_do_cliente(call, cliente):
     return sorted(achou.items(), key=lambda x: ("." not in x[0][1], x[0]))   # subinterface (o /30) primeiro
 
 
+def mover_existentes():
+    """Clientes que já têm card em outra guia vão para a dos dedicados, com as mesmas portas."""
+    with open(isp.ARQ, encoding="utf-8") as f:
+        cfg = isp.json.load(f)
+    secoes = cfg.setdefault("secoes", [])
+    ded = next((s for s in secoes if s.get("id") == SECAO), None)
+    if ded is None:
+        ded = {"id": SECAO, "titulo": SECAO_TITULO, "detalhe": "saída = para o cliente", "links": []}
+        secoes.append(ded)
+    movidos, mudou = [], False
+    for cliente in CLIENTES:
+        alvo = re.sub(r"\W+", "-", cliente.lower()).strip("-")
+        if any(l.get("id") == alvo or str(l.get("nome", "")).strip().upper() == cliente.upper() for l in ded["links"]):
+            isp.ok('%s: já está em "%s" (para trocar a porta, tire o card do links.json e rode de novo).' % (cliente, SECAO_TITULO))
+            movidos.append(cliente)
+            continue
+        for s in secoes:
+            for l in list(s.get("links", [])):
+                if s is not ded and (l.get("id") == alvo or str(l.get("nome", "")).strip().upper() == cliente.upper()):
+                    s["links"].remove(l)
+                    ded["links"].append(l)
+                    movidos.append(cliente)
+                    mudou = True
+                    isp.info('%s: estava em "%s", movido para "%s".' % (cliente, s.get("titulo", s.get("id")), SECAO_TITULO))
+    for t in cfg.get("totais") or []:        # o total da guia antiga não soma mais quem saiu
+        if t.get("links"):
+            ids = {l["id"] for l in ded["links"]}
+            t["links"] = [i for i in t["links"] if i not in ids]
+    if mudou:
+        copia = "%s.bak-%s" % (isp.ARQ, isp.time.strftime("%Y%m%d-%H%M%S"))
+        isp.shutil.copy2(isp.ARQ, copia)
+        tmp = isp.ARQ + ".novo"
+        with open(tmp, "w", encoding="utf-8") as f:
+            isp.json.dump(cfg, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        st = os.stat(isp.ARQ)
+        os.chmod(tmp, st.st_mode & 0o7777)
+        try:
+            os.chown(tmp, st.st_uid, st.st_gid)
+        except OSError:
+            pass
+        os.replace(tmp, isp.ARQ)
+        isp.ok("Cópia do links.json anterior: " + copia)
+    return movidos
+
+
 def main():
     call = zabbix()
     feitos, faltam = [], []
-    for cliente in CLIENTES:
+    movidos = mover_existentes()
+    feitos += movidos
+    for cliente in [c for c in CLIENTES if c not in movidos]:
         try:
             portas = portas_do_cliente(call, cliente)
         except Exception as e:  # noqa
@@ -99,7 +149,8 @@ def main():
         isp.main()
         feitos.append(cliente)
     print()
-    isp.ok("Na seção \"%s\" do painel (9443): %s." % (SECAO_TITULO, ", ".join(feitos) or "nenhum"))
+    isp.ok("Guia \"%s\" em https://monitoramento.updown.com.br:9443/ : %s." % (SECAO_TITULO, ", ".join(feitos) or "nenhum"))
+    isp.info("TV: https://monitoramento.updown.com.br:9443/tv-dedicados (instale/atualize com: sudo bash instalar-tv.sh)")
     if faltam:
         isp.aviso("Sem porta achada: %s. Veja o topo deste arquivo para pôr à mão." % ", ".join(faltam))
 
