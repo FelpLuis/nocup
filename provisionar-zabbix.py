@@ -820,14 +820,47 @@ def token_do_painel(api, gid, versao_zbx):
         uid = api.call("user.create", {"username": PANEL_USER, "name": "Painel das OLTs", "passwd": secrets.token_urlsafe(24) + "aA1!",
                                        "roleid": role["roleid"], "usrgrps": [{"usrgrpid": ugid}]})["userids"][0]
     antigos = api.call("token.get", {"userids": [uid], "filter": {"name": [TOKEN_NAME]}, "output": ["tokenid"]}) or []
+    try:
+        anterior = re.findall(r"Bearer ([A-Za-z0-9]+)", open(NGINX_SITE, encoding="utf-8").read())
+    except OSError:
+        anterior = []
     if antigos:
         api.call("token.delete", [t["tokenid"] for t in antigos])
     tkid = api.call("token.create", {"name": TOKEN_NAME, "userid": uid, "description": "Leitura do Painel das OLTs (nginx /zbx-api)"})["tokenids"][0]
     token = api.call("token.generate", [tkid])[0]["token"]
     ok("Usuário %s (somente leitura) com token de API novo" % PANEL_USER)
+    repassar_token(anterior, token)
     if trocar_nginx(LOCAL_URL, token):
         ok("Painel apontado para o Zabbix da UpDown")
     return token
+
+
+# Painéis que podem ter copiado o token do Painel das OLTs (o instalar-links.sh reaproveita o dele).
+OUTROS_PAINEIS = [("/etc/painel-links/token", "painel-links"),
+                  ("/opt/painel-pon/config.env", "painel-pon"),
+                  ("/opt/documentacao-noc/config.env", "documentacao-noc")]
+
+
+def repassar_token(anteriores, novo):
+    """O token antigo foi apagado: quem usava ele passa a usar o novo, senão fica sem resposta do Zabbix."""
+    for arq, servico in OUTROS_PAINEIS:
+        try:
+            txt = open(arq, encoding="utf-8").read()
+        except OSError:
+            continue
+        velhos = [t for t in anteriores if t in txt]
+        if not velhos:
+            continue
+        for t in velhos:
+            txt = txt.replace(t, novo)
+        with open(arq + ".tmp", "w", encoding="utf-8") as f:
+            f.write(txt)
+        shutil.copystat(arq, arq + ".tmp")
+        st = os.stat(arq)
+        os.chown(arq + ".tmp", st.st_uid, st.st_gid)
+        os.replace(arq + ".tmp", arq)
+        subprocess.run(["systemctl", "restart", servico], check=False)
+        ok("Token novo também em %s (%s reiniciado)" % (arq, servico))
 
 
 def trocar_nginx(url, token):
