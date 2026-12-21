@@ -57,14 +57,18 @@ sudo python3 adicionar-cliente-isp.py
 Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), `GigabitEthernet0/1/9.2028` (tráfego) + `GigabitEthernet0/1/9` (estado e RX/TX) do NE8000 F1A PPPOE BASE.
 O painel relê o `links.json` sozinho. A TV `/tv-isp` ganha linhas quando passa de 10 clientes (`sudo bash instalar-tv.sh`).
 
-Clientes dedicados com bloco /30 (CELERIX, UNIMETAL, BCS, T5S) numa seção própria, **Clientes /30**, do
-Monitoramento de Links (9443), cada card com tráfego e sinal da fibra (RX/TX):
+Clientes dedicados com bloco /30 (CELERIX, UNIMETAL, BCS, T5S): guia **Clientes Dedicados** em
+https://monitoramento.updown.com.br:9443/ e TV de 43" em https://monitoramento.updown.com.br:9443/tv-dedicados,
+cada card com tráfego e sinal da fibra (RX/TX):
 
 ```bash
 sudo python3 adicionar-clientes-30.py
+sudo bash instalar-tv.sh          # cria a /tv-dedicados (uma vez)
+sudo bash vincular-portal.sh      # se usa o login do portal (TV dedicados = permissão tv-isp)
 ```
 
-Ele acha a porta de cada cliente no Zabbix pelo nome na descrição da interface. Outros clientes:
+O script acha a porta de cada cliente no Zabbix pelo nome na descrição da interface; quem já tinha card em
+outra guia (a CELERIX nos Clientes ISP) é movido com as mesmas portas. Outros clientes:
 `CLIENTES="CELERIX,UNIMETAL,BCS,T5S,FULANO" sudo -E python3 adicionar-clientes-30.py`.
 
 CCR2004 da UPDOWN CENTRO (outra ponta do link) no Zabbix:

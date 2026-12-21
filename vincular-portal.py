@@ -72,7 +72,7 @@ def eh_login(mod, pat):
 def sistema_da_location(pat, sistema):
     if sistema != "links":
         return None
-    if "tv-isp" in pat:
+    if "tv-isp" in pat or "tv-dedicados" in pat:   # dedicados: mesma permissão da TV ISP
         return "tv-isp"
     if pat.startswith("/tv") or pat.startswith("^/tv"):
         return "tv-links"
