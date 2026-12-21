@@ -207,6 +207,8 @@ if [ "$MODO" = local ] && [ -f /etc/painel-olt/users.json ] && [ -f /opt/portal-
         info "Não consegui importar (o resto ficou vinculado)."
       fi
       systemctl start portal-noc
+      # a conferência abaixo dá 500 se o portal ainda não voltou
+      for _ in $(seq 20); do curl -s -m 2 --noproxy '*' "$PORTAL_LOCAL/healthz" 2>/dev/null | grep -q ok && break; sleep 0.5; done
       ;;
   esac
 elif [ -f /etc/painel-olt/users.json ]; then

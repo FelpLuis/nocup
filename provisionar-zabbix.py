@@ -836,20 +836,23 @@ def trocar_nginx(url, token):
     except OSError:
         aviso("Não achei %s; troque o /zbx-api à mão." % NGINX_SITE)
         return False
-    bloco = (
-        "location = /zbx-api {\n"
-        "        auth_request /_auth;\n"
-        "        proxy_pass %s;\n"
-        "        proxy_set_header Host 127.0.0.1;\n"
-        "        proxy_set_header Authorization \"Bearer %s\";\n"
-        "        proxy_set_header Cookie \"\";\n"
-        "        proxy_read_timeout 120s;\n"
-        "    }" % (url, token)
-    )
-    novo, n = re.subn(r"location = /zbx-api \{.*?\n\s*\}", bloco, conf, count=1, flags=re.S)
-    if not n:
+    m = re.search(r"location = /zbx-api \{.*?\n\s*\}", conf, flags=re.S)
+    if not m:
         aviso("Não achei o bloco /zbx-api no nginx; troque à mão.")
         return False
+    # mantém o login que o bloco já tem (portal ou painel-auth); só troca o destino e o token
+    login = [l for l in m.group(0).split("\n")[1:-1]
+             if not re.match(r"\s*(proxy_pass|proxy_ssl_server_name|proxy_read_timeout|proxy_set_header\s+(Host|Authorization|Cookie))\b", l)]
+    if not any("auth_request" in l for l in login):
+        login = ["        auth_request /_auth;"]
+    bloco = "\n".join(["location = /zbx-api {"] + login + [
+        "        proxy_pass %s;" % url,
+        "        proxy_set_header Host 127.0.0.1;",
+        "        proxy_set_header Authorization \"Bearer %s\";" % token,
+        "        proxy_set_header Cookie \"\";",
+        "        proxy_read_timeout 120s;",
+        "    }"])
+    novo = conf[:m.start()] + bloco + conf[m.end():]
     era_lv = "zbx7.lv.network" in conf
     backup = NGINX_SITE + (".bak-lv-" if era_lv else ".bak-") + time.strftime("%Y%m%d-%H%M%S")
     shutil.copy2(NGINX_SITE, backup)
