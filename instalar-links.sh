@@ -650,7 +650,8 @@ class Coletor:
                         pass
         for p in portas.values():
             for regs in p["itens"].values():
-                regs.sort(key=lambda r: (r["lane"] is None, r["lane"] or 0))
+                # itens repetidos da mesma porta (o ifIndex mudou): vale o de leitura mais nova
+                regs.sort(key=lambda r: (r["lane"] is None, r["lane"] or 0, -self.ult.get(r["id"], (0, 0))[1]))
         validos = set()
         for p in portas.values():
             for regs in p["itens"].values():

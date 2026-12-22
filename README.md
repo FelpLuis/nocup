@@ -78,4 +78,5 @@ python3 cadastrar-ccr.py
 ```
 
 No fim ele mostra o comando `OUTRA_HOST=… OUTRA_IFACE=… sudo -E python3 adicionar-cliente-isp.py` que liga a porta da CCR ao card.
+No card ela aparece como ROTA FABRIL (`OUTRA_ROTULO`). Rodar `adicionar-cliente-isp.py` de novo confere a coleta de cada porta e mostra o motivo de um "Sem leitura de tráfego".
 Na TV `/tv-isp`, a UPDOWN CENTRO fica em destaque no topo (linha inteira); a lista é `ISP_TOPO` no tv.html.
