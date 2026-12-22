@@ -40,7 +40,7 @@ OUTRA_IFACE = os.environ.get("OUTRA_IFACE", "")
 OUTRA_SIGLA = os.environ.get("OUTRA_SIGLA", "CENTRO")
 # nome do quadrinho de cada porta no card (vazio = sigla + interface)
 FISICA_ROTULO = os.environ.get("FISICA_ROTULO", "ROTA VILA NOVA")
-OUTRA_ROTULO = os.environ.get("OUTRA_ROTULO", "CCR PORTA2")
+OUTRA_ROTULO = os.environ.get("OUTRA_ROTULO", "ROTA FABRIL")
 # seção do painel onde o card entra (a padrão é a dos Clientes ISP)
 SECAO = os.environ.get("SECAO", "isp")
 SECAO_TITULO = os.environ.get("SECAO_TITULO", "Clientes ISP")
@@ -53,6 +53,34 @@ def info(m):  print("\033[36m•\033[0m " + m)
 def falha(m):
     print("\033[31m✘ " + m + "\033[0m", file=sys.stderr)
     sys.exit(1)
+
+
+def trafego_vivo(itens, velho, agora=None):
+    """Entrada e saída com leitura recente (o painel usa o item mais novo de cada sentido)."""
+    agora = agora or time.time()
+    return all(any(i["key_"].startswith(s) and str(i.get("status", "0")) == "0"
+                   and agora - int(i.get("lastclock") or 0) <= velho for i in itens)
+               for s in ("net.if.in[", "net.if.out["))
+
+
+def situacao(i):
+    clock = int(i.get("lastclock") or 0)
+    txt = "%s: " % i["key_"]
+    if clock:
+        txt += "%.1f Mb/s, lido há %d min" % (float(i.get("lastvalue") or 0) / 1e6, (time.time() - clock) // 60)
+    else:
+        txt += "nunca coletou"
+    if str(i.get("status", "0")) == "1":
+        txt += " · item DESATIVADO"
+    if str(i.get("state", "0")) == "1":
+        txt += " · não suportado: " + (i.get("error") or "sem detalhe")
+    return txt
+
+
+def recriar(nome_zbx, ifn):
+    aviso("É esta a causa do \"Sem leitura de tráfego\". Se o item não existe, está parado ou não é suportado, o "
+          "ifIndex da porta provavelmente mudou; recrie os itens com o índice atual e rode este script de novo:")
+    print('\n  HOST="%s" IFACE="%s" NOME="%s" python3 monitorar-porta-isp.py\n' % (nome_zbx, ifn, NOME))
 
 
 def conferir(cfg, link):
@@ -80,6 +108,7 @@ def conferir(cfg, link):
 
     print("\nConferindo as portas do card com o token do painel:")
     equip, faltou = cfg.get("equipamentos", {}), 0
+    velho = (cfg.get("limites") or {}).get("dado_velho_seg", 300)
     for papel in ("trafego", "membros", "outra_ponta"):
         for porta in link.get(papel, []):
             eq, ifn = porta[0], porta[1]
@@ -95,8 +124,9 @@ def conferir(cfg, link):
                           "(o cadastrar-ccr.py põe a CCR nos grupos do F1A) ou o nome no Zabbix é outro." % rot)
                     faltou += 1
                     continue
-                its = call("item.get", {"output": ["name", "key_", "lastclock"], "hostids": [hs[0]["hostid"]],
-                                        "monitored": True, "search": {"name": "Interface " + ifn},
+                its = call("item.get", {"output": ["name", "key_", "lastclock", "lastvalue", "status",
+                                                              "state", "error"], "hostids": [hs[0]["hostid"]],
+                                        "search": {"name": "Interface " + ifn},
                                         "startSearch": True})
             except Exception as e:  # noqa
                 aviso("%s: não consegui consultar o Zabbix (%s)." % (rot, e))
@@ -107,9 +137,12 @@ def conferir(cfg, link):
             if not its:
                 aviso("%s: nenhum item dessa porta no Zabbix ainda (a descoberta do template ainda não "
                       "criou; espere alguns minutos)." % rot)
+                if papel == "trafego":
+                    recriar(nome_zbx, ifn)
                 faltou += 1
                 continue
-            partes = ["tráfego %s" % ("ok" if traf else "sem item")]
+            parado = traf and not trafego_vivo(traf, velho)
+            partes = ["tráfego %s" % ("sem item" if not traf else "PARADO" if parado else "ok")]
             if papel != "trafego":
                 partes.append("RX/TX %s" % ("ok" if opt else "sem item"))
                 if not opt and str(eq).startswith("CCR"):
@@ -117,7 +150,12 @@ def conferir(cfg, link):
             sem_dado = [i for i in traf + opt if str(i.get("lastclock", "0")) == "0"]
             if sem_dado:
                 partes.append("%d item(ns) ainda sem a primeira coleta" % len(sem_dado))
-            (ok if traf and (opt or papel == "trafego") and not sem_dado else aviso)("%s: %s" % (rot, ", ".join(partes)))
+            (ok if traf and (opt or papel == "trafego") and not sem_dado and not parado else aviso)(
+                "%s: %s" % (rot, ", ".join(partes)))
+            for i in traf:
+                print("    " + situacao(i))
+            if papel == "trafego" and (parado or not traf):
+                recriar(nome_zbx, ifn)
     if not faltou:
         info("Se algo apareceu agora, o painel enxerga na próxima releitura (o arquivo salvo agora já força).")
 
