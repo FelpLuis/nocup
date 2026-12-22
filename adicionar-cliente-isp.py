@@ -5,13 +5,13 @@ Põe um cliente ISP no Monitoramento de Links (9443) e na TV /tv-isp.
 
   sudo python3 adicionar-cliente-isp.py
 
-Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), porta física GigabitEthernet0/1/9 do NE8000 F1A PPPOE
-BASE (tráfego, estado e RX/TX). A subinterface .2028 não serve: o NE8000 parou de entregar o contador dela.
+Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), LACP do NE8000 F1A PPPOE BASE com a CCR2004: soma das
+portas GigabitEthernet0/1/9 (ROTA VILA NOVA) e 0/1/1 (ROTA FABRIL), com estado e RX/TX de cada uma. A subinterface .2028 não serve: o NE8000 parou de entregar o contador dela.
 
 Com a CCR2004 da base cadastrada no Zabbix (cadastrar-ccr.py), ela entra como outra ponta:
   OUTRA_HOST="CCR2004 UPDOWN CENTRO" OUTRA_IFACE="sfp-sfpplus1" sudo -E python3 adicionar-cliente-isp.py
 
-Outro cliente:
+Outro cliente (LACP: portas e rótulos separados por vírgula em IFACE, FISICA e FISICA_ROTULO):
   ID=fulano NOME="Fulano" LOCAL="..." HOST="NE8000 F1A PPPOE BASE" \
   IFACE="GigabitEthernet0/1/7.300" FISICA="GigabitEthernet0/1/7" sudo -E python3 adicionar-cliente-isp.py
 
@@ -32,15 +32,15 @@ ID = os.environ.get("ID", "updown")
 NOME = os.environ.get("NOME", "UPDOWN CENTRO")
 LOCAL = os.environ.get("LOCAL", "BASE 9 DE ABRIL")
 HOST = os.environ.get("HOST", "NE8000 F1A PPPOE BASE")
-IFACE = os.environ.get("IFACE", "GigabitEthernet0/1/9")
-FISICA = os.environ.get("FISICA", "GigabitEthernet0/1/9")   # vazio = sem porta física
+IFACE = os.environ.get("IFACE", "GigabitEthernet0/1/9,GigabitEthernet0/1/1")
+FISICA = os.environ.get("FISICA", "GigabitEthernet0/1/9,GigabitEthernet0/1/1")   # vazio = sem porta física
 # outra ponta (a CCR2004 da base): host no Zabbix e interface; vazio = sem outra ponta
 OUTRA_HOST = os.environ.get("OUTRA_HOST", "")
 OUTRA_IFACE = os.environ.get("OUTRA_IFACE", "")
 OUTRA_SIGLA = os.environ.get("OUTRA_SIGLA", "CENTRO")
 # nome do quadrinho de cada porta no card (vazio = sigla + interface)
-FISICA_ROTULO = os.environ.get("FISICA_ROTULO", "ROTA VILA NOVA")
-OUTRA_ROTULO = os.environ.get("OUTRA_ROTULO", "ROTA FABRIL")
+FISICA_ROTULO = os.environ.get("FISICA_ROTULO", "ROTA VILA NOVA,ROTA FABRIL")
+OUTRA_ROTULO = os.environ.get("OUTRA_ROTULO", "")
 # seção do painel onde o card entra (a padrão é a dos Clientes ISP)
 SECAO = os.environ.get("SECAO", "isp")
 SECAO_TITULO = os.environ.get("SECAO_TITULO", "Clientes ISP")
@@ -185,11 +185,13 @@ def main():
     if isp is None:
         isp = {"id": SECAO, "titulo": SECAO_TITULO, "detalhe": "saída = para o cliente", "links": []}
         secoes.append(isp)
-    link = {"id": ID, "nome": NOME, "trafego": [[chave, IFACE]]}
+    link = {"id": ID, "nome": NOME, "trafego": [[chave, i.strip()] for i in IFACE.split(",")]}
     if LOCAL:
         link["local"] = LOCAL
     if FISICA:
-        link["membros"] = [[chave, FISICA] + ([FISICA_ROTULO] if FISICA_ROTULO else [])]
+        fis, rots = FISICA.split(","), FISICA_ROTULO.split(",")
+        rots += [""] * (len(fis) - len(rots))
+        link["membros"] = [[chave, f.strip()] + ([r.strip()] if r.strip() else []) for f, r in zip(fis, rots)]
     if OUTRA_HOST and OUTRA_IFACE:
         ch2 = next((k for k, e in equip.items() if str(e.get("zabbix", "")).strip().upper() == OUTRA_HOST.upper()), None)
         if not ch2:
@@ -203,9 +205,6 @@ def main():
         if s is not isp and any(l.get("id") == ID for l in s.get("links", [])):
             falha('Já existe um link "%s" na seção "%s". Use outro ID=.' % (ID, s.get("id")))
     atual = next((i for i, l in enumerate(links) if l.get("id") == ID), None)
-    if atual is not None and "outra_ponta" not in link and links[atual].get("outra_ponta"):
-        # rodar de novo não tira a CCR; só acerta o rótulo dela
-        link["outra_ponta"] = [p[:2] + ([OUTRA_ROTULO] if OUTRA_ROTULO else []) for p in links[atual]["outra_ponta"]]
     if atual is not None:
         if links[atual] == link:
             ok('"%s" já está em %s, igual.' % (NOME, isp["titulo"]))
