@@ -7,6 +7,7 @@ Scripts e painéis do NOC da UpDown Internet.
 | `painel-olt.html`, `instalar-login.sh` | Painel das OLTs (porta 8443) e login |
 | `instalar-links.sh`, `instalar-tv.sh` | Painel de links (porta 9443) e telas de TV |
 | `provisionar-zabbix.py`, `iniciar_migracao_pon.py` | Provisionamento do Zabbix próprio |
+| `copiar-zabbix-lv.py` | Copia os hosts e templates do Zabbix da LV (zbx7) para o Zabbix próprio (19090) |
 | `painel-pon/`, `instalar-pon.sh` | Tela de TV de alertas PON down / CTO down (porta 8446) — veja [painel-pon/README.md](painel-pon/README.md) |
 | `documentacao/`, `instalar-documentacao.sh` | Documentação de equipamentos (racks 3D por site, interfaces editáveis + Zabbix) em https://documentacao.noc.updown.com.br — veja [documentacao/README.md](documentacao/README.md) |
 | `vincular-portal.sh`, `vincular-portal.py` | Liga todos os painéis acima ao login único do [Portal NOC](https://portal.updown.com.br) |
@@ -57,7 +58,7 @@ sudo python3 adicionar-cliente-isp.py
 Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), porta física `GigabitEthernet0/1/9` do NE8000 F1A PPPOE BASE (tráfego, estado e RX/TX); a subinterface `.2028` deixou de entregar contador por SNMP.
 O painel relê o `links.json` sozinho. A TV `/tv-isp` ganha linhas quando passa de 10 clientes (`sudo bash instalar-tv.sh`).
 
-Clientes dedicados com bloco /30 (CELERIX, UNIMETAL, BCS, T5S, VIBRA, RAIZEN): guia **Clientes Dedicados** em
+Clientes dedicados com bloco /30 (CELERIX, UNIMETAL, BCS, T5S, VIBRA, RAIZEN, CESARI): guia **Clientes Dedicados** em
 https://monitoramento.updown.com.br:9443/ e TV de 43" em https://monitoramento.updown.com.br:9443/tv-dedicados,
 cada card com tráfego e sinal da fibra (RX/TX):
 
@@ -69,7 +70,7 @@ sudo bash vincular-portal.sh      # se usa o login do portal (TV dedicados = per
 
 O script acha a porta de cada cliente no Zabbix pelo nome na descrição da interface; quem já tinha card em
 outra guia (a CELERIX nos Clientes ISP) é movido com as mesmas portas. Outros clientes:
-`CLIENTES="CELERIX,UNIMETAL,BCS,T5S,VIBRA,RAIZEN,FULANO" sudo -E python3 adicionar-clientes-30.py`.
+`CLIENTES="CELERIX,UNIMETAL,BCS,T5S,VIBRA,RAIZEN,CESARI,FULANO" sudo -E python3 adicionar-clientes-30.py`.
 
 CCR2004 da UPDOWN CENTRO (outra ponta do link) no Zabbix:
 

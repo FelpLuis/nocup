@@ -89,6 +89,11 @@ fi
 if [ -z "$TOKEN_OK" ] && [ -s "$CONF/token" ] && [ "$URL_SALVA" = "$ZABBIX_URL" ]; then
   t="$(tr -d '[:space:]' < "$CONF/token")"; testa_token "$t" && { TOKEN_OK="$t"; ORIGEM="já salvo em $CONF/token"; }
 fi
+# o do painel PON enxerga os roteadores; o do Painel das OLTs (usuário painel-olt) só vê as OLTs
+if [ -z "$TOKEN_OK" ] && [ -f /opt/painel-pon/config.env ]; then
+  t="$(grep -oP '^ZABBIX_TOKEN=\K[A-Za-z0-9]+' /opt/painel-pon/config.env || true)"
+  [ -n "$t" ] && testa_token "$t" && { TOKEN_OK="$t"; ORIGEM="o mesmo do painel PON"; }
+fi
 if [ -z "$TOKEN_OK" ] && [ -f "$SITE_OLT" ]; then
   for t in $(grep -oP 'Bearer \K[A-Za-z0-9]+' "$SITE_OLT" | sort -u || true); do
     testa_token "$t" && { TOKEN_OK="$t"; ORIGEM="o mesmo do Painel das OLTs"; break; }
