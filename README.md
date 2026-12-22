@@ -55,7 +55,7 @@ Para o mesmo cliente aparecer no Monitoramento de Links (9443) e na TV `/tv-isp`
 sudo python3 adicionar-cliente-isp.py
 ```
 
-Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), porta física `GigabitEthernet0/1/9` do NE8000 F1A PPPOE BASE (tráfego, estado e RX/TX); a subinterface `.2028` deixou de entregar contador por SNMP.
+Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), LACP do NE8000 F1A PPPOE BASE com a CCR2004, soma de `GigabitEthernet0/1/9` (ROTA VILA NOVA) e `GigabitEthernet0/1/1` (ROTA FABRIL), com estado e RX/TX de cada; a subinterface `.2028` deixou de entregar contador por SNMP.
 O painel relê o `links.json` sozinho. A TV `/tv-isp` ganha linhas quando passa de 10 clientes (`sudo bash instalar-tv.sh`).
 
 Clientes dedicados com bloco /30 (CELERIX, UNIMETAL, BCS, T5S, VIBRA, RAIZEN, CESARI): guia **Clientes Dedicados** em
@@ -79,5 +79,5 @@ python3 cadastrar-ccr.py
 ```
 
 No fim ele mostra o comando `OUTRA_HOST=… OUTRA_IFACE=… sudo -E python3 adicionar-cliente-isp.py` que liga a porta da CCR ao card.
-No card ela aparece como ROTA FABRIL (`OUTRA_ROTULO`). Rodar `adicionar-cliente-isp.py` de novo confere a coleta de cada porta e mostra o motivo de um "Sem leitura de tráfego".
+O quadrinho da CCR no card é opcional: rodar `adicionar-cliente-isp.py` sem `OUTRA_HOST` tira ele. O script também confere a coleta de cada porta e mostra o motivo de um "Sem leitura de tráfego".
 Na TV `/tv-isp`, a UPDOWN CENTRO fica em destaque no topo (linha inteira); a lista é `ISP_TOPO` no tv.html.
