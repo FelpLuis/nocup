@@ -5,8 +5,8 @@ Põe um cliente ISP no Monitoramento de Links (9443) e na TV /tv-isp.
 
   sudo python3 adicionar-cliente-isp.py
 
-Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), subinterface GigabitEthernet0/1/9.2028 do
-NE8000 F1A PPPOE BASE (tráfego) + a porta física GigabitEthernet0/1/9 (estado e RX/TX).
+Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), porta física GigabitEthernet0/1/9 do NE8000 F1A PPPOE
+BASE (tráfego, estado e RX/TX). A subinterface .2028 não serve: o NE8000 parou de entregar o contador dela.
 
 Com a CCR2004 da base cadastrada no Zabbix (cadastrar-ccr.py), ela entra como outra ponta:
   OUTRA_HOST="CCR2004 UPDOWN CENTRO" OUTRA_IFACE="sfp-sfpplus1" sudo -E python3 adicionar-cliente-isp.py
@@ -32,7 +32,7 @@ ID = os.environ.get("ID", "updown")
 NOME = os.environ.get("NOME", "UPDOWN CENTRO")
 LOCAL = os.environ.get("LOCAL", "BASE 9 DE ABRIL")
 HOST = os.environ.get("HOST", "NE8000 F1A PPPOE BASE")
-IFACE = os.environ.get("IFACE", "GigabitEthernet0/1/9.2028")
+IFACE = os.environ.get("IFACE", "GigabitEthernet0/1/9")
 FISICA = os.environ.get("FISICA", "GigabitEthernet0/1/9")   # vazio = sem porta física
 # outra ponta (a CCR2004 da base): host no Zabbix e interface; vazio = sem outra ponta
 OUTRA_HOST = os.environ.get("OUTRA_HOST", "")
@@ -78,9 +78,11 @@ def situacao(i):
 
 
 def recriar(nome_zbx, ifn):
-    aviso("É esta a causa do \"Sem leitura de tráfego\". Se o item não existe, está parado ou não é suportado, o "
-          "ifIndex da porta provavelmente mudou; recrie os itens com o índice atual e rode este script de novo:")
+    aviso("É esta a causa do \"Sem leitura de tráfego\". Se for \"No Such Instance\", o ifIndex mudou ou o "
+          "equipamento não entrega contador dessa interface. Confira o índice atual com:")
     print('\n  HOST="%s" IFACE="%s" NOME="%s" python3 monitorar-porta-isp.py\n' % (nome_zbx, ifn, NOME))
+    if "." in ifn:
+        info("Se o índice for o mesmo, é a subinterface que está sem estatística no roteador: use a porta física em IFACE.")
 
 
 def conferir(cfg, link):
@@ -132,7 +134,7 @@ def conferir(cfg, link):
                 aviso("%s: não consegui consultar o Zabbix (%s)." % (rot, e))
                 return
             its = [i for i in its if re.match(r"^Interface\s+%s(\(|:)" % re.escape(ifn), i["name"])]
-            traf = [i for i in its if re.match(r"^net\.if\.(in|out)\[", i["key_"])]
+            traf = [i for i in its if re.match(r"^net\.if\.(in|out)\[if(HC)?(In|Out)Octets\.", i["key_"])]
             opt = [i for i in its if re.match(r"^(hwEntityOptical|mtxrOptical)(Rx|Tx)Power", i["key_"])]
             if not its:
                 aviso("%s: nenhum item dessa porta no Zabbix ainda (a descoberta do template ainda não "

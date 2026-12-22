@@ -54,7 +54,7 @@ Para o mesmo cliente aparecer no Monitoramento de Links (9443) e na TV `/tv-isp`
 sudo python3 adicionar-cliente-isp.py
 ```
 
-Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), `GigabitEthernet0/1/9.2028` (tráfego) + `GigabitEthernet0/1/9` (estado e RX/TX) do NE8000 F1A PPPOE BASE.
+Padrão: UPDOWN CENTRO (BASE 9 DE ABRIL), porta física `GigabitEthernet0/1/9` do NE8000 F1A PPPOE BASE (tráfego, estado e RX/TX); a subinterface `.2028` deixou de entregar contador por SNMP.
 O painel relê o `links.json` sozinho. A TV `/tv-isp` ganha linhas quando passa de 10 clientes (`sudo bash instalar-tv.sh`).
 
 Clientes dedicados com bloco /30 (CELERIX, UNIMETAL, BCS, T5S, VIBRA, RAIZEN): guia **Clientes Dedicados** em
