@@ -266,7 +266,7 @@ DEFAULT_CONFIG = {
                 {"id": "meles-conect", "nome": "Meles Conect", "trafego": [["S6730_SANTOS", X + "12"]]},
                 {"id": "celerix", "nome": "Celerix", "trafego": [["NE8000_CUB", G + "21"]]},
                 {"id": "updown", "nome": "UPDOWN CENTRO", "local": "BASE 9 DE ABRIL",
-                 "trafego": [["NE8000_CUB", G + "9.2028"]], "membros": [["NE8000_CUB", G + "9", "ROTA VILA NOVA"]]},
+                 "trafego": [["NE8000_CUB", G + "9"]], "membros": [["NE8000_CUB", G + "9", "ROTA VILA NOVA"]]},
             ],
         },
     ],
@@ -938,7 +938,8 @@ class Coletor:
         pior_opt = {}
         for papel, p, rotulo in lista:
             info = self.info_porta(p, papel, rotulo, agora, rx_alarme, rx_aviso, erros24)
-            portas_info.append(info)
+            # a física que também é a de tráfego aparece uma vez só
+            portas_info += [info] if papel != "trafego" or p not in membros else []
             conta = (papel == "membros") or (papel == "outra_ponta") or (papel == "trafego" and fisicas is trafego)
             if conta:
                 erros += info["erros1h"]
